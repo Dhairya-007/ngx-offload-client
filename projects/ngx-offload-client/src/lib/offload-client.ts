@@ -75,9 +75,11 @@ export class OffloadClient {
   private readonly document = inject(DOCUMENT);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private transportInstance: Transport | null = null;
+  private destroyed = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
       this.transportInstance?.destroy();
       this.transportInstance = null;
     });
@@ -110,7 +112,7 @@ export class OffloadClient {
 
   /** Deletes every cached response, e.g. on logout. */
   clearCache(): Promise<void> {
-    return this.isBrowser ? this.transport.clearCache() : Promise.resolve();
+    return this.isBrowser && !this.destroyed ? this.transport.clearCache() : Promise.resolve();
   }
 
   private get transport(): Transport {
@@ -121,6 +123,12 @@ export class OffloadClient {
   }
 
   private send(request: OffloadRequest, listener: OffloadListener): () => void {
+    if (this.destroyed) {
+      // Only reachable from a `manualCleanup` resource that outlived the injector: starting a
+      // worker here would leave one running with nothing left to terminate it.
+      listener({ type: 'ERROR', error: { message: 'OffloadClient has been destroyed' } });
+      return () => {};
+    }
     try {
       return this.transport.send(this.resolveRequest(request), listener);
     } catch (err) {

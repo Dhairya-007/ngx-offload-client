@@ -115,4 +115,18 @@ describe('OffloadClient', () => {
     expect(res.status()).toBe('idle');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('does not start a new transport after the injector is destroyed', async () => {
+    const client = setup();
+    const res = client.resource({ url: '/items' }, { manualCleanup: true });
+    await vi.waitFor(() => expect(res.status()).toBe('resolved'));
+    fetchMock.mockClear();
+
+    TestBed.resetTestingModule();
+    res.reload();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.status()).toBe('error');
+    await expect(client.clearCache()).resolves.toBeUndefined();
+  });
 });
