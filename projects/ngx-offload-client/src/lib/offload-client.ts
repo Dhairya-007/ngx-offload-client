@@ -18,6 +18,7 @@ import { encodeBody } from './core/body';
 import {
   BODYLESS_METHODS,
   CacheMode,
+  errorMessage,
   HttpMethod,
   InvalidateTarget,
   IDEMPOTENT_METHODS,
@@ -335,7 +336,7 @@ export class OffloadClient {
     } catch (err) {
       listener({
         type: 'ERROR',
-        error: { message: err instanceof Error ? err.message : String(err) },
+        error: { message: errorMessage(err) },
       });
       return () => {};
     }

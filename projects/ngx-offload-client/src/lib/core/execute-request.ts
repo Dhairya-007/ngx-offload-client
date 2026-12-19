@@ -1,5 +1,6 @@
 import {
   CacheMode,
+  errorMessage,
   OffloadEvent,
   ResponseType,
   RetryPolicy,
@@ -107,7 +108,7 @@ export async function executeRequest(
       send({ type: 'FRESH_DATA', payload: parseBody(text, request.responseType) });
     }
   } catch (err) {
-    send({ type: 'ERROR', error: { message: toMessage(err) } });
+    send({ type: 'ERROR', error: { message: errorMessage(err) } });
     return;
   }
 
@@ -154,7 +155,7 @@ async function attemptFetch(request: WorkerRequest, signal: AbortSignal): Promis
     return {
       kind: 'failed',
       timedOut,
-      error: { message: timedOut ? `Request timed out after ${timeout} ms` : toMessage(err) },
+      error: { message: timedOut ? `Request timed out after ${timeout} ms` : errorMessage(err) },
     };
   } finally {
     deadline?.release();
@@ -197,10 +198,6 @@ function parseRetryAfter(header: string | null): number | null {
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
   const date = Date.parse(header);
   return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
-}
-
-function toMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

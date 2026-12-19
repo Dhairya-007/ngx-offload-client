@@ -6,6 +6,7 @@
 import { executeRequest, ResponseCache } from '../core/execute-request';
 import { dedupeKey, InflightRequests } from '../core/inflight';
 import {
+  errorMessage,
   InvalidateTarget,
   isTerminal,
   MainToWorker,
@@ -77,7 +78,7 @@ async function handleCacheOp(
   } catch (err) {
     reply(id, {
       type: 'ERROR',
-      error: { message: err instanceof Error ? err.message : String(err) },
+      error: { message: errorMessage(err) },
     });
   }
 }

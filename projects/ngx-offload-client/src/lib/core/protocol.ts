@@ -104,6 +104,11 @@ export type OffloadEvent =
 
 export type WorkerToMain = OffloadEvent & { id: number };
 
+/** The message to report for a thrown value, which is not always an `Error`. */
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 /** Events after which no further events are sent for the same id. */
 export function isTerminal(event: OffloadEvent): boolean {
   return event.type !== 'CACHE_HIT';
