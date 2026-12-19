@@ -200,16 +200,17 @@ bootstrapApplication(AppComponent, {
 });
 ```
 
-| Option        | Default                | Description                                                                    |
-| ------------- | ---------------------- | ------------------------------------------------------------------------------ |
-| `baseUrl`     | document base URI      | Prefix for relative request URLs.                                              |
-| `headers`     | `{}`                   | Headers for every request. A function is called again for each request.        |
-| `credentials` | `'same-origin'`        | Default fetch `credentials` mode.                                              |
-| `dbName`      | `'ngx-offload-client'` | IndexedDB database name.                                                       |
-| `maxEntries`  | `200`                  | Maximum cached responses; the oldest are evicted first. `0` = no limit.        |
-| `ttl`         | `null`                 | Maximum age of cached data in ms. `null` = never expires.                      |
-| `timeout`     | `null`                 | Abort a request after this many ms. `null` = wait indefinitely.                |
-| `retry`       | `0`                    | Extra attempts for failed requests, or a full policy. Idempotent methods only. |
+| Option             | Default                | Description                                                                    |
+| ------------------ | ---------------------- | ------------------------------------------------------------------------------ |
+| `baseUrl`          | document base URI      | Prefix for relative request URLs.                                              |
+| `headers`          | `{}`                   | Headers for every request. A function is called again for each request.        |
+| `credentials`      | `'same-origin'`        | Default fetch `credentials` mode.                                              |
+| `dbName`           | `'ngx-offload-client'` | IndexedDB database name.                                                       |
+| `maxEntries`       | `200`                  | Maximum cached responses; the oldest are evicted first. `0` = no limit.        |
+| `ttl`              | `null`                 | Maximum age of cached data in ms. `null` = never expires.                      |
+| `timeout`          | `null`                 | Abort a request after this many ms. `null` = wait indefinitely.                |
+| `retry`            | `0`                    | Extra attempts for failed requests, or a full policy. Idempotent methods only. |
+| `retryOnReconnect` | `true`                 | Reload failed resources when the browser comes back online.                    |
 
 Register `provideOffloadClient()` in the application's root providers. `OffloadClient` is a root service, so providers in lazy routes are not used.
 

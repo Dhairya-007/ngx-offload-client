@@ -27,6 +27,11 @@ export interface OffloadClientConfig {
    * so a POST is never sent twice without being asked for. Defaults to no retries.
    */
   retry?: OffloadRetry;
+  /**
+   * Reload resources that failed as soon as the browser reports it is back online. Defaults to
+   * `true`; set it to `false` to leave a failed resource alone until something calls `reload()`.
+   */
+  retryOnReconnect?: boolean;
 }
 
 export type ResolvedOffloadClientConfig = Required<Omit<OffloadClientConfig, 'baseUrl'>> &
@@ -40,6 +45,7 @@ const DEFAULT_CONFIG: ResolvedOffloadClientConfig = {
   ttl: null,
   timeout: null,
   retry: 0,
+  retryOnReconnect: true,
 };
 
 export const OFFLOAD_CLIENT_CONFIG = new InjectionToken<ResolvedOffloadClientConfig>(

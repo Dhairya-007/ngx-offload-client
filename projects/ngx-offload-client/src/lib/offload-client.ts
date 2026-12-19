@@ -130,9 +130,24 @@ export class OffloadClient {
   private transportInstance: Transport | null = null;
   private destroyed = false;
 
+  /** Resources watched for a reconnect. Structural, so it holds no reference to the generic. */
+  private readonly live = new Set<{ status: Signal<OffloadStatus>; reload(): void }>();
+
+  private readonly retryFailed = () => {
+    for (const ref of this.live) {
+      if (ref.status() === 'error') ref.reload();
+    }
+  };
+
   constructor() {
+    const view = this.isBrowser ? this.document.defaultView : null;
+    const watching = view !== null && this.config.retryOnReconnect;
+    if (watching) view.addEventListener('online', this.retryFailed);
+
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      if (watching) view.removeEventListener('online', this.retryFailed);
+      this.live.clear();
       this.transportInstance?.destroy();
       this.transportInstance = null;
     });
@@ -163,7 +178,10 @@ export class OffloadClient {
       ? (listener: OffloadListener) =>
           this.send(compute ? untracked(compute) : (request as OffloadRequest), listener)
       : null;
-    const ref = new OffloadResourceRef<T>(start);
+    const ref: OffloadResourceRef<T> = new OffloadResourceRef<T>(start, () =>
+      this.live.delete(ref),
+    );
+    if (this.config.retryOnReconnect) this.live.add(ref);
 
     if (compute) {
       // `computed` returns the same object until a dependency changes, so comparing against the
@@ -395,7 +413,10 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
   private abort: (() => void) | null = null;
   private destroyed = false;
 
-  constructor(private readonly start: ((listener: OffloadListener) => () => void) | null) {
+  constructor(
+    private readonly start: ((listener: OffloadListener) => () => void) | null,
+    private readonly onDestroyed?: () => void,
+  ) {
     this.reload();
   }
 
@@ -422,6 +443,7 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
     this.destroyed = true;
     this.cancel();
     if (this._status() === 'loading') this._status.set('idle');
+    this.onDestroyed?.();
   }
 
   private cancel(): void {

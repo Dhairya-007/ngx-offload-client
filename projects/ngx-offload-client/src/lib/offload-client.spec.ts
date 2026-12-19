@@ -238,6 +238,50 @@ describe('OffloadClient', () => {
     expect(await sent.text()).toBe('grant_type=refresh_token');
   });
 
+  describe('reconnecting', () => {
+    it('reloads a failed resource when the browser comes back online', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const res = create(setup());
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      fetchMock.mockResolvedValue(new Response('{"ok":true}'));
+      window.dispatchEvent(new Event('online'));
+
+      await vi.waitFor(() => expect(res.status()).toBe('resolved'));
+    });
+
+    it('leaves resources that did not fail alone', async () => {
+      const res = create(setup());
+      await vi.waitFor(() => expect(res.status()).toBe('resolved'));
+
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('can be turned off', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const res = create(setup(provideOffloadClient({ retryOnReconnect: false })));
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops watching a destroyed resource', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const client = setup();
+      const res = client.resource({ url: '/items' }, { manualCleanup: true });
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      res.destroy();
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a reactive request', () => {
     it('fetches again when a signal it reads changes', async () => {
       const client = setup();
