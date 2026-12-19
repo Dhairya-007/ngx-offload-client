@@ -15,6 +15,7 @@ import { OFFLOAD_CLIENT_CONFIG } from './config';
 import { encodeBody } from './core/body';
 import { HttpMethod, isTerminal, OffloadEvent, ResponseType, WorkerRequest } from './core/protocol';
 import { OffloadError } from './offload-error';
+import { OffloadParams, withParams } from './params';
 import { createTransport, OffloadListener, Transport } from './transport';
 
 const DESTROYED_MESSAGE = 'OffloadClient has been destroyed';
@@ -23,6 +24,11 @@ export interface OffloadRequest {
   /** Absolute, or relative to `baseUrl` / the document base URI. */
   url: string;
   method?: HttpMethod;
+  /**
+   * Query parameters, appended to `url`. Keys are sorted and `null`/`undefined` values are
+   * dropped, so the same parameters always produce the same URL and the same cache key.
+   */
+  params?: OffloadParams;
   /** Merged over the configured default headers. */
   headers?: Record<string, string>;
   /**
@@ -154,7 +160,7 @@ export class OffloadClient {
 
   private resolveRequest(request: OffloadRequest): WorkerRequest {
     const method = request.method ?? 'GET';
-    const url = this.resolveUrl(request.url);
+    const url = withParams(this.resolveUrl(request.url), request.params);
     const defaultHeaders =
       typeof this.config.headers === 'function' ? this.config.headers() : this.config.headers;
     let cacheKey: string | null = null;

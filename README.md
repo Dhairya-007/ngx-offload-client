@@ -79,6 +79,17 @@ The request starts as soon as `resource()` is called. If a cached copy exists, `
 
 `resource()` must be called in an injection context, such as a field initializer. The request is cancelled when the component is destroyed.
 
+### Query parameters
+
+```ts
+readonly results = this.client.resource<Page<Product>>({
+  url: '/api/products',
+  params: { q: this.query(), page: 1, tag: ['new', 'sale'], archived: null },
+});
+```
+
+`null` and `undefined` are left out, so optional filters need no branching. Keys are sorted before they are appended, so `{ page: 1, q: 'a' }` and `{ q: 'a', page: 1 }` hit the same cache entry.
+
 ### Sending data
 
 Other HTTP methods work the same way. Outside an injection context, for example in a click handler, pass an `injector` so the request is still cancelled when the component is destroyed:
@@ -153,6 +164,7 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 | -------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `url`          | (required)            | Absolute, or relative to `baseUrl`.                                                                                         |
 | `method`       | `'GET'`               | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.                                                                                  |
+| `params`       | none                  | Query parameters. Keys are sorted, `null`/`undefined` are dropped, arrays repeat the key, `Date` becomes ISO 8601.          |
 | `headers`      | none                  | Merged over the configured headers.                                                                                         |
 | `body`         | none                  | A string, `Blob`, `ArrayBuffer` or typed array is sent as-is; a `FormData` or `URLSearchParams` is encoded on the main thread first (neither can be posted to a worker); anything else is sent as JSON. |
 | `credentials`  | from config           | Fetch `credentials` mode for this request.                                                                                  |

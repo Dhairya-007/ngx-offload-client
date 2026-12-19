@@ -49,6 +49,15 @@ describe('OffloadClient', () => {
     );
   });
 
+  it('appends query parameters and caches by the full url', async () => {
+    const client = setup();
+    TestBed.runInInjectionContext(() =>
+      client.resource({ url: '/items', params: { q: 'shoes', page: 2, archived: null } }),
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/items?page=2&q=shoes');
+  });
+
   it('exposes HTTP failures as OffloadError', async () => {
     fetchMock.mockResolvedValue(new Response('denied', { status: 403 }));
     const res = create(setup());
