@@ -75,13 +75,13 @@ export interface OffloadRequest {
   retry?: OffloadRetry;
 }
 
-/** Every cached response whose URL starts with `prefix`, for invalidating a whole collection. */
+/** Every cached GET response whose URL starts with `prefix`, for invalidating a whole collection. */
 export interface OffloadUrlPrefix {
   /** URL prefix, resolved against `baseUrl` exactly like a request URL. */
   prefix: string;
-  /** Method whose cache keys are matched. Defaults to `'GET'`. */
-  method?: HttpMethod;
 }
+
+const ABORTED = 'The request was aborted';
 
 export interface OffloadRequestOptions {
   /** Cancels the request. The promise rejects with an `OffloadError`. */
@@ -216,22 +216,16 @@ export class OffloadClient {
         new OffloadError({ message: 'OffloadClient.request() is not available on the server' }),
       );
     }
+    // `addEventListener` never fires on a signal that has already aborted.
+    if (options.signal?.aborted) return Promise.reject(new OffloadError({ message: ABORTED }));
 
     return new Promise<T>((resolve, reject) => {
+      // Aborted once the promise settles, which is also how the abort listener is removed.
+      const finished = new AbortController();
       let cached: T | undefined;
-      let abort: (() => void) | null = null;
 
-      const settle = (finish: () => void) => {
-        options.signal?.removeEventListener('abort', onAbort);
-        abort = null;
-        finish();
-      };
-      function onAbort(this: void) {
-        abort?.();
-        settle(() => reject(new OffloadError({ message: 'The request was aborted' })));
-      }
-
-      abort = this.send(request, (event) => {
+      const abort = this.send(request, (event) => {
+        finished.abort();
         switch (event.type) {
           case 'CACHE_HIT':
             // Kept in case the network comes back unchanged and sends no payload of its own.
@@ -239,19 +233,25 @@ export class OffloadClient {
             break;
           case 'CACHE_ONLY':
           case 'FRESH_DATA':
-            settle(() => resolve(event.payload as T));
+            resolve(event.payload as T);
             break;
           case 'NOT_MODIFIED':
-            settle(() => resolve(cached as T));
+            resolve(cached as T);
             break;
           case 'ERROR':
-            settle(() => reject(new OffloadError(event.error)));
+            reject(new OffloadError(event.error));
             break;
         }
       });
 
-      if (options.signal?.aborted) onAbort();
-      else options.signal?.addEventListener('abort', onAbort, { once: true });
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          abort();
+          reject(new OffloadError({ message: ABORTED }));
+        },
+        { once: true, signal: finished.signal },
+      );
     });
   }
 
@@ -282,8 +282,8 @@ export class OffloadClient {
    * mutation, where dropping the whole cache would be too much.
    *
    * Pass the same request shape you would pass to `resource()` to drop that one entry, or a
-   * `{ prefix }` to drop every cached response under a URL — `{ prefix: '/api/users' }` covers
-   * `/api/users`, `/api/users/7` and `/api/users?page=2`.
+   * `{ prefix }` to drop every GET response cached under a URL — `{ prefix: '/api/users' }`
+   * covers `/api/users`, `/api/users/7` and `/api/users?page=2`.
    */
   async invalidate(target: OffloadRequest | OffloadUrlPrefix): Promise<void> {
     if (!this.isBrowser || this.destroyed) return;
@@ -306,10 +306,9 @@ export class OffloadClient {
   }
 
   private resolveTarget(target: OffloadRequest | OffloadUrlPrefix): InvalidateTarget {
-    if ('prefix' in target) {
-      const method = target.method ?? 'GET';
-      return { prefix: `${method} ${this.resolveUrl(target.prefix)}` };
-    }
+    // Only GET keys are generated from a URL; anything else is cached under a key its caller
+    // chose, which a URL prefix cannot match.
+    if ('prefix' in target) return { prefix: `GET ${this.resolveUrl(target.prefix)}` };
     const { cacheKey } = this.resolveRequest(target);
     if (cacheKey === null) {
       throw new Error('This request is not cached, so there is nothing to invalidate.');
@@ -398,7 +397,6 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
   private readonly _error = signal<OffloadError | undefined>(undefined);
   private readonly _source = signal<OffloadSource | undefined>(undefined);
   private readonly _updatedAt = signal<number | undefined>(undefined);
-  private readonly _hasValue = signal(false);
 
   readonly value = this._value.asReadonly();
   readonly status = this._status.asReadonly();
@@ -406,7 +404,8 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
   readonly source = this._source.asReadonly();
   readonly updatedAt = this._updatedAt.asReadonly();
   readonly isLoading = computed(() => this._status() === 'loading');
-  readonly hasValue = this._hasValue.asReadonly();
+  // A value has landed exactly when something set the time it landed at.
+  readonly hasValue = computed(() => this._updatedAt() !== undefined);
 
   /** Identifies the in-flight request; events from superseded requests are ignored. */
   private current: object | null = null;
@@ -454,7 +453,6 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
 
   private deliver(value: T, source: OffloadSource, updatedAt: number): void {
     this._value.set(value);
-    this._hasValue.set(true);
     this._source.set(source);
     this._updatedAt.set(updatedAt);
   }

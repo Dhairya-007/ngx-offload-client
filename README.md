@@ -281,7 +281,7 @@ await this.client.invalidate({ url: '/api/users/7' }); // one entry
 await this.client.invalidate({ prefix: '/api/users' }); // the whole collection
 ```
 
-Pass the same request shape you would give `resource()` and the matching cache key is worked out for you, `params` included. A `{ prefix }` is resolved against `baseUrl` like any request URL and matches every cached response underneath it, so `{ prefix: '/api/users' }` covers `/api/users`, `/api/users/7` and `/api/users?page=2`. Add `method` to target something other than `GET`. Invalidating a request that is not cached rejects, rather than quietly doing nothing.
+Pass the same request shape you would give `resource()` and the matching cache key is worked out for you, `params` included. A `{ prefix }` is resolved against `baseUrl` like any request URL and matches every cached `GET` response underneath it, so `{ prefix: '/api/users' }` covers `/api/users`, `/api/users/7` and `/api/users?page=2`. Invalidating a request that is not cached rejects, rather than quietly doing nothing.
 
 ### `OffloadClient.prefetch(request)`
 
