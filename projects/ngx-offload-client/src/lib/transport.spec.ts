@@ -55,6 +55,7 @@ describe('WorkerTransport', () => {
     await vi.waitFor(() => expect(later).toEqual(fresh));
     expect(pending).toEqual(fresh);
     expect(FakeWorker.last.terminate).toHaveBeenCalled();
+    // A fresh call has nothing to clear: the fallback has no cache of its own.
     await expect(transport.clearCache()).resolves.toBeUndefined();
   });
 
@@ -118,5 +119,17 @@ describe('WorkerTransport', () => {
       { type: 'INVALIDATE', id: 1, key: 'GET https://api.test/items' },
       { type: 'INVALIDATE', id: 2, prefix: 'GET https://api.test/' },
     ]);
+  });
+
+  it('reports a cache operation the dying worker never ran', async () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+    const cleared = transport.clearCache();
+    const invalidated = transport.invalidate({ prefix: 'GET /api/' });
+
+    FakeWorker.last.dispatchEvent(new Event('error'));
+
+    // The entries are still in IndexedDB, so neither call may claim to have succeeded.
+    await expect(cleared).rejects.toThrow(/stopped before the cache operation ran/);
+    await expect(invalidated).rejects.toThrow(/stopped before the cache operation ran/);
   });
 });

@@ -150,7 +150,13 @@ class WorkerTransport implements Transport {
     for (const [id, entry] of this.pending) {
       if (!entry.request) {
         this.pending.delete(id);
-        entry.listener({ type: 'CLEARED' });
+        // The worker died before it touched IndexedDB, so the entries are still there and a
+        // later worker will serve them again. Reporting success would tell a logout flow that
+        // the previous user's cached responses were gone when they were not.
+        entry.listener({
+          type: 'ERROR',
+          error: { message: 'The offload worker stopped before the cache operation ran' },
+        });
         continue;
       }
       if (!IDEMPOTENT_METHODS.includes(entry.request.method)) {
