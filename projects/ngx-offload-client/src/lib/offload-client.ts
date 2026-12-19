@@ -262,9 +262,12 @@ export class OffloadClient {
    * Warms the cache for a request the user is likely to make next, e.g. on hover over a link, so
    * the next screen renders from disk instead of waiting for the network.
    *
-   * Nothing is delivered anywhere and nothing is thrown: the promise resolves to whether a usable
-   * response is in the cache afterwards. A fresh cached copy is left alone instead of being
-   * revalidated, so prefetching the same target repeatedly costs one request, not one per call.
+   * Nothing is delivered anywhere and nothing is thrown: the promise resolves to whether the
+   * request succeeded. A fresh cached copy is left alone instead of being revalidated, so
+   * prefetching the same target repeatedly costs one request, not one per call.
+   *
+   * Success does not guarantee a cache entry: a request with no cache key, or one running on the
+   * main-thread fallback, has nowhere to store the response.
    */
   async prefetch(request: OffloadRequest): Promise<boolean> {
     if (!this.isBrowser) return false;

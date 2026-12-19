@@ -118,6 +118,8 @@ provideOffloadClient({
 });
 ```
 
+`timeout` bounds each attempt, not the request as a whole: three attempts with a 10 s timeout can take 30 s plus backoff before the resource reports an error.
+
 Network failures and timeouts are always retried; HTTP responses only when the status is one of `408`, `425`, `429`, `500`, `502`, `503` or `504`. A `Retry-After` header wins over the computed backoff, capped at `maxDelay`.
 
 A configured `retry` applies only to idempotent methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`), so a `POST` is never sent twice behind your back. To retry one anyway, ask for it on the request:
@@ -291,7 +293,7 @@ Warms the cache for something the user has not asked for yet:
 <a (mouseenter)="client.prefetch({ url: `/api/products/${id}` })" [routerLink]="...">
 ```
 
-Resolves to whether a usable response is in the cache afterwards, and never rejects, so it is safe to fire and forget. A cached copy that is still fresh is left alone, so prefetching the same target on every hover costs one request rather than one per hover.
+Resolves to whether the request succeeded, and never rejects, so it is safe to fire and forget. A cached copy that is still fresh is left alone, so prefetching the same target on every hover costs one request rather than one per hover. Success does not promise a cache entry: a request with no cache key, or one running on the main-thread fallback, has nowhere to store the response.
 
 ### `OffloadClient.clearCache()`
 
