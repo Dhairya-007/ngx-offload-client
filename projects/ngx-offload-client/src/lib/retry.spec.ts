@@ -25,4 +25,15 @@ describe('resolveRetry', () => {
       statuses: [429],
     });
   });
+
+  it('falls back to the defaults for fields that are present but undefined', () => {
+    expect(
+      resolveRetry({ attempts: 3, delay: undefined, maxDelay: undefined, statuses: undefined }),
+    ).toEqual({
+      attempts: 3,
+      delay: 300,
+      maxDelay: 10_000,
+      statuses: DEFAULT_RETRY_STATUSES,
+    });
+  });
 });

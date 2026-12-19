@@ -20,11 +20,17 @@ export type OffloadRetry =
       statuses?: readonly number[];
     };
 
-const DEFAULTS = { delay: 300, maxDelay: 10_000, statuses: DEFAULT_RETRY_STATUSES };
-
 /** Expands the shorthand into the fully specified policy the worker runs on. */
 export function resolveRetry(retry: OffloadRetry | undefined): RetryPolicy | null {
   const options = typeof retry === 'number' ? { attempts: retry } : retry;
   if (!options || options.attempts <= 0) return null;
-  return { ...DEFAULTS, ...options };
+  // Field by field rather than a spread: a property that is present but `undefined`, which is what
+  // `{ statuses: config.statuses }` produces for an absent config value, would erase the default
+  // and leave the worker calling `.includes()` on nothing.
+  return {
+    attempts: options.attempts,
+    delay: options.delay ?? 300,
+    maxDelay: options.maxDelay ?? 10_000,
+    statuses: options.statuses ?? DEFAULT_RETRY_STATUSES,
+  };
 }
