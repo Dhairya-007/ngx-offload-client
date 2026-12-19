@@ -85,6 +85,44 @@ describe('InflightRequests', () => {
     expect(inflight.size).toBe(0);
   });
 
+  it('replays the cached copy to a listener that joins later', async () => {
+    const inflight = new InflightRequests();
+    const cached: OffloadEvent = { type: 'CACHE_HIT', payload: [0], storedAt: 1 };
+    let deliver: Emit | undefined;
+    const run = async (_signal: AbortSignal, emit: Emit) => {
+      deliver = emit;
+      await new Promise(() => {});
+    };
+
+    const first = collect();
+    inflight.join('k', run, first.emit);
+    deliver!(cached);
+
+    // Joins after the cache hit went out; the terminal NOT_MODIFIED carries no payload.
+    const late = collect();
+    inflight.join('k', run, late.emit);
+    deliver!({ type: 'NOT_MODIFIED' });
+
+    expect(late.events).toEqual([cached, { type: 'NOT_MODIFIED' }]);
+    expect(first.events).toEqual([cached, { type: 'NOT_MODIFIED' }]);
+  });
+
+  it('reports a run that throws instead of leaving listeners waiting', async () => {
+    const inflight = new InflightRequests();
+    const run = async () => {
+      throw new Error('IndexedDB exploded');
+    };
+    const first = collect();
+    const second = collect();
+
+    inflight.join('k', run, first.emit);
+    inflight.join('k', run, second.emit);
+    await vi.waitFor(() => expect(first.events).toHaveLength(1));
+
+    expect(first.events).toEqual([{ type: 'ERROR', error: { message: 'IndexedDB exploded' } }]);
+    expect(inflight.size).toBe(0);
+  });
+
   it('starts a new request once the previous one is done', async () => {
     const inflight = new InflightRequests();
     const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => emit(fresh));

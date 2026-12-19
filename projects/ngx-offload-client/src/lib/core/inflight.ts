@@ -1,4 +1,4 @@
-import { isTerminal, OffloadEvent, SAFE_METHODS, WorkerRequest } from './protocol';
+import { errorMessage, isTerminal, OffloadEvent, SAFE_METHODS, WorkerRequest } from './protocol';
 
 export type Emit = (event: OffloadEvent) => void;
 
@@ -7,6 +7,8 @@ interface Group {
   readonly listeners: Set<Emit>;
   /** Set until the first listener has joined, so a synchronous event is never lost. */
   start?: () => Promise<void>;
+  /** The non-terminal event already delivered, replayed to whoever joins afterwards. */
+  delivered?: OffloadEvent;
 }
 
 /**
@@ -32,6 +34,9 @@ export class InflightRequests {
   ): () => void {
     const group = (key === null ? undefined : this.groups.get(key)) ?? this.create(key, run);
     group.listeners.add(emit);
+    // Without this, a listener joining after the cached copy went out would see only the
+    // terminal NOT_MODIFIED, which carries no payload, and end up resolved with no value.
+    if (group.delivered) emit(group.delivered);
 
     const start = group.start;
     if (start) {
@@ -59,9 +64,14 @@ export class InflightRequests {
     const fanout: Emit = (event) => {
       // Stop sharing before delivery: a listener may start the next request from its callback.
       if (isTerminal(event)) this.forget(key, group);
+      else group.delivered = event;
       for (const listener of [...group.listeners]) listener(event);
     };
-    group.start = () => run(controller.signal, fanout).finally(() => this.forget(key, group));
+    group.start = () =>
+      run(controller.signal, fanout)
+        // A run that throws instead of emitting would leave every listener waiting forever.
+        .catch((err) => fanout({ type: 'ERROR', error: { message: errorMessage(err) } }))
+        .finally(() => this.forget(key, group));
     return group;
   }
 
