@@ -4,12 +4,14 @@ import {
   computed,
   DestroyRef,
   DOCUMENT,
+  effect,
   inject,
   Injectable,
   Injector,
   PLATFORM_ID,
   Signal,
   signal,
+  untracked,
 } from '@angular/core';
 import { OFFLOAD_CLIENT_CONFIG } from './config';
 import { encodeBody } from './core/body';
@@ -136,24 +138,45 @@ export class OffloadClient {
    * Fetches `request` in the background and exposes the result as signals. Cached data (if any) is
    * delivered first, then replaced by the network response.
    *
-   * Must be called in an injection context unless `injector` or `manualCleanup` is given. On the
-   * server the resource stays `idle`.
+   * Pass a function to make the request reactive: it is re-read whenever a signal it touched
+   * changes, and the resource fetches again, keeping the previous value until new data arrives.
+   *
+   * Must be called in an injection context unless `injector` is given — or, for a static request,
+   * `manualCleanup`. On the server the resource stays `idle`.
    */
   resource<T = unknown>(
-    request: OffloadRequest,
+    request: OffloadRequest | (() => OffloadRequest),
     options: OffloadResourceOptions = {},
   ): OffloadResource<T> {
-    let destroyRef: DestroyRef | undefined;
-    if (!options.manualCleanup) {
-      if (!options.injector) assertInInjectionContext(this.resource);
-      destroyRef = options.injector?.get(DestroyRef) ?? inject(DestroyRef);
+    const compute = typeof request === 'function' ? computed(request) : null;
+    let injector = options.injector;
+    if (!injector && (compute || !options.manualCleanup)) {
+      assertInInjectionContext(this.resource);
+      injector = inject(Injector);
     }
 
     const start = this.isBrowser
-      ? (listener: OffloadListener) => this.send(request, listener)
+      ? (listener: OffloadListener) =>
+          this.send(compute ? untracked(compute) : (request as OffloadRequest), listener)
       : null;
     const ref = new OffloadResourceRef<T>(start);
-    destroyRef?.onDestroy(() => ref.destroy());
+
+    if (compute) {
+      // `computed` returns the same object until a dependency changes, so comparing against the
+      // request the resource is running on also covers a change that arrived before the first run.
+      let running = untracked(compute);
+      effect(
+        () => {
+          const next = compute();
+          if (next === running) return;
+          running = next;
+          untracked(() => ref.reload());
+        },
+        { injector },
+      );
+    }
+
+    if (!options.manualCleanup) injector!.get(DestroyRef).onDestroy(() => ref.destroy());
     return ref;
   }
 

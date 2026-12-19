@@ -1,4 +1,4 @@
-import { createEnvironmentInjector, EnvironmentInjector, PLATFORM_ID } from '@angular/core';
+import { createEnvironmentInjector, EnvironmentInjector, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideOffloadClient } from './config';
 import { OffloadClient } from './offload-client';
@@ -223,6 +223,75 @@ describe('OffloadClient', () => {
     const sent = fetchMock.mock.calls[0][1].body as Blob;
     expect(sent.type).toMatch(/^application\/x-www-form-urlencoded/);
     expect(await sent.text()).toBe('grant_type=refresh_token');
+  });
+
+  describe('a reactive request', () => {
+    it('fetches again when a signal it reads changes', async () => {
+      const client = setup();
+      const id = signal(1);
+      const res = TestBed.runInInjectionContext(() =>
+        client.resource(() => ({ url: `/items/${id()}` })),
+      );
+      await vi.waitFor(() => expect(res.status()).toBe('resolved'));
+
+      id.set(2);
+      TestBed.tick();
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+        'http://localhost:3000/items/1',
+        'http://localhost:3000/items/2',
+      ]);
+    });
+
+    it('picks up a change that lands before the first effect run', async () => {
+      const client = setup();
+      const id = signal(1);
+      TestBed.runInInjectionContext(() => client.resource(() => ({ url: `/items/${id()}` })));
+
+      id.set(2);
+      TestBed.tick();
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('http://localhost:3000/items/2');
+    });
+
+    it('does not fetch again when nothing it reads changed', async () => {
+      const client = setup();
+      const id = signal(1);
+      const unrelated = signal('x');
+      TestBed.runInInjectionContext(() => client.resource(() => ({ url: `/items/${id()}` })));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+      unrelated.set('y');
+      id.set(1);
+      TestBed.tick();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the previous value while the next request is in flight', async () => {
+      const client = setup();
+      fetchMock.mockResolvedValueOnce(new Response('{"ok":true}'));
+      const id = signal(1);
+      const res = TestBed.runInInjectionContext(() =>
+        client.resource<{ ok: boolean }>(() => ({ url: `/items/${id()}` })),
+      );
+      await vi.waitFor(() => expect(res.value()).toEqual({ ok: true }));
+
+      fetchMock.mockImplementation(() => new Promise(() => {}));
+      id.set(2);
+      TestBed.tick();
+
+      expect(res.isLoading()).toBe(true);
+      expect(res.value()).toEqual({ ok: true });
+    });
+
+    it('needs an injection context even with manualCleanup', () => {
+      const client = setup();
+
+      expect(() => client.resource(() => ({ url: '/items' }), { manualCleanup: true })).toThrow();
+    });
   });
 
   describe('invalidate()', () => {

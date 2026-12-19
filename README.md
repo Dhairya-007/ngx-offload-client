@@ -79,6 +79,25 @@ The request starts as soon as `resource()` is called. If a cached copy exists, `
 
 `resource()` must be called in an injection context, such as a field initializer. The request is cancelled when the component is destroyed.
 
+### Reactive requests
+
+Pass a function instead of an object and the request follows your signals:
+
+```ts
+export class ProductComponent {
+  private readonly client = inject(OffloadClient);
+  readonly id = input.required<string>();
+  readonly page = signal(1);
+
+  readonly product = this.client.resource<Product>(() => ({
+    url: `/api/products/${this.id()}`,
+    params: { page: this.page() },
+  }));
+}
+```
+
+Every time `id` or `page` changes the request runs again, cancelling the one in flight. `value()` keeps the previous data until the new response arrives, so the template never flashes empty, and `isLoading()` is `true` in the meantime. A change that lands before the first render is picked up too.
+
 ### Query parameters
 
 ```ts
@@ -197,6 +216,8 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 ## API
 
 ### `OffloadClient.resource<T>(request, options?)`
+
+`request` is either an object or a function returning one. A function is re-read whenever a signal it touched changes, and the resource fetches again.
 
 **Request**
 
