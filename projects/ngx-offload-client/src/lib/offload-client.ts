@@ -15,6 +15,7 @@ import { OFFLOAD_CLIENT_CONFIG } from './config';
 import { encodeBody } from './core/body';
 import {
   BODYLESS_METHODS,
+  CacheMode,
   HttpMethod,
   IDEMPOTENT_METHODS,
   isTerminal,
@@ -54,6 +55,12 @@ export interface OffloadRequest {
    * methods are only cached when a key is given. `false` disables caching.
    */
   cacheKey?: string | false;
+  /**
+   * How this request uses the cache: revalidate in the background (`'default'`), skip the cached
+   * copy (`'reload'`), serve only what is cached (`'only-if-cached'`), or bypass it entirely
+   * (`'no-store'`).
+   */
+  cacheMode?: CacheMode;
   /** Overrides the configured `ttl` for this request. */
   ttl?: number | null;
   /** Overrides the configured `timeout` for this request. `null` waits indefinitely. */
@@ -197,6 +204,7 @@ export class OffloadClient {
       credentials: request.credentials ?? this.config.credentials,
       responseType: request.responseType ?? 'json',
       cacheKey,
+      cacheMode: request.cacheMode ?? 'default',
       ttl: request.ttl !== undefined ? request.ttl : this.config.ttl,
       timeout: request.timeout !== undefined ? request.timeout : this.config.timeout,
       retry: resolveRetry(
@@ -280,6 +288,11 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
       case 'CACHE_HIT':
         this._value.set(event.payload as T);
         this._source.set('cache');
+        break;
+      case 'CACHE_ONLY':
+        this._value.set(event.payload as T);
+        this._source.set('cache');
+        this._status.set('resolved');
         break;
       case 'FRESH_DATA':
         this._value.set(event.payload as T);

@@ -342,4 +342,65 @@ describe('executeRequest', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('cacheMode', () => {
+    function seeded() {
+      const cache = new MemoryCache();
+      cache.entries.set('k', { key: 'k', text: '[1]', storedAt: 5 });
+      return cache;
+    }
+
+    it('reload skips the cached copy but still stores the response', async () => {
+      const cache = seeded();
+
+      const events = await run(request({ cacheKey: 'k', cacheMode: 'reload' }), cache);
+
+      expect(events).toEqual([{ type: 'FRESH_DATA', payload: [1, 2, 3] }]);
+      expect(cache.get).not.toHaveBeenCalled();
+      expect(cache.entries.get('k')?.text).toBe('[1,2,3]');
+    });
+
+    it('no-store neither reads nor writes the cache', async () => {
+      const cache = seeded();
+
+      const events = await run(request({ cacheKey: 'k', cacheMode: 'no-store' }), cache);
+
+      expect(events).toEqual([{ type: 'FRESH_DATA', payload: [1, 2, 3] }]);
+      expect(cache.get).not.toHaveBeenCalled();
+      expect(cache.put).not.toHaveBeenCalled();
+      expect(cache.entries.get('k')?.text).toBe('[1]');
+    });
+
+    it('only-if-cached serves the cached copy and never fetches', async () => {
+      const events = await run(request({ cacheKey: 'k', cacheMode: 'only-if-cached' }), seeded());
+
+      expect(events).toEqual([{ type: 'CACHE_ONLY', payload: [1], storedAt: 5 }]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('only-if-cached reports a miss as 504 instead of fetching', async () => {
+      const events = await run(
+        request({ cacheKey: 'missing', cacheMode: 'only-if-cached' }),
+        new MemoryCache(),
+      );
+
+      expect(events).toEqual([
+        { type: 'ERROR', error: { message: 'No cached response for this request', status: 504 } },
+      ]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('only-if-cached treats an expired entry as a miss', async () => {
+      const cache = new MemoryCache();
+      cache.entries.set('k', { key: 'k', text: '[1]', storedAt: Date.now() - 10_000 });
+
+      const events = await run(
+        request({ cacheKey: 'k', cacheMode: 'only-if-cached', ttl: 1_000 }),
+        cache,
+      );
+
+      expect(events.map((e) => e.type)).toEqual(['ERROR']);
+      expect(cache.entries.has('k')).toBe(false);
+    });
+  });
 });

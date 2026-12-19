@@ -3,7 +3,7 @@
  */
 
 export { provideOffloadClient, type OffloadClientConfig } from './lib/config';
-export type { HttpMethod, ResponseType } from './lib/core/protocol';
+export type { CacheMode, HttpMethod, ResponseType } from './lib/core/protocol';
 export {
   OffloadClient,
   type OffloadRequest,

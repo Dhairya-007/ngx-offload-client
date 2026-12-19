@@ -135,6 +135,25 @@ export class NewUserComponent {
 
 Only `GET` responses are cached by default. A request with another method is cached only when you give it a `cacheKey`.
 
+### Cache modes
+
+| Mode               | Reads the cache | Goes to the network | Writes the cache |
+| ------------------ | --------------- | ------------------- | ---------------- |
+| `'default'`        | yes             | yes                 | yes              |
+| `'reload'`         | no              | yes                 | yes              |
+| `'only-if-cached'` | yes             | no                  | no               |
+| `'no-store'`       | no              | yes                 | no               |
+
+```ts
+// Pull-to-refresh: don't show the stale copy again, just fetch.
+this.client.resource({ url: '/api/feed', cacheMode: 'reload' });
+
+// Render instantly from disk, with no request at all.
+this.client.resource({ url: '/api/feed', cacheMode: 'only-if-cached' });
+```
+
+`'only-if-cached'` resolves straight from IndexedDB with `source()` of `'cache'`, and reports a miss (or an entry past its `ttl`) as an `OffloadError` with `status` 504. It always misses in the main-thread fallback, which has no cache.
+
 ### Clearing the cache
 
 ```ts

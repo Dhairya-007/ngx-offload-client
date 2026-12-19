@@ -1,4 +1,5 @@
 import {
+  CacheMode,
   OffloadEvent,
   ResponseType,
   RetryPolicy,
@@ -37,11 +38,12 @@ export async function executeRequest(
   const send = (event: OffloadEvent) => {
     if (!signal.aborted) emit(event);
   };
-  const cacheKey = cache ? request.cacheKey : null;
+  const mode: CacheMode = request.cacheMode ?? 'default';
+  const cacheKey = cache && mode !== 'no-store' ? request.cacheKey : null;
   const startedAt = Date.now();
 
   let cachedText: string | undefined;
-  if (cache && cacheKey !== null) {
+  if (cache && cacheKey !== null && mode !== 'reload') {
     const entry = await cache.get(cacheKey).catch(() => undefined);
     // An expired entry is skipped but left in place: `ttl` is per request, so "expired" is only
     // true for this reader, and a screen with a short ttl must not delete what a screen with a
@@ -51,12 +53,27 @@ export async function executeRequest(
       try {
         const payload = parseBody(entry.text, request.responseType);
         cachedText = entry.text;
-        send({ type: 'CACHE_HIT', payload, storedAt: entry.storedAt });
+        send({
+          type: mode === 'only-if-cached' ? 'CACHE_ONLY' : 'CACHE_HIT',
+          payload,
+          storedAt: entry.storedAt,
+        });
       } catch {
         // Corrupt entry; drop it and fall through to the network.
         await cache.delete(cacheKey).catch(() => undefined);
       }
     }
+  }
+
+  if (mode === 'only-if-cached') {
+    if (cachedText === undefined) {
+      // The same status a proxy returns when it is told not to go to the origin.
+      send({
+        type: 'ERROR',
+        error: { message: 'No cached response for this request', status: 504 },
+      });
+    }
+    return;
   }
 
   let text: string;

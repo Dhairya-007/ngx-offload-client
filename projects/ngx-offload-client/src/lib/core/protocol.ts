@@ -41,6 +41,16 @@ export interface RetryPolicy {
 
 export type ResponseType = 'json' | 'text';
 
+/**
+ * How a request uses the cache.
+ *
+ * - `default`: serve the cached copy, then revalidate over the network.
+ * - `reload`: ignore the cached copy, fetch, then store the result.
+ * - `only-if-cached`: serve the cached copy and never touch the network.
+ * - `no-store`: neither read nor write the cache.
+ */
+export type CacheMode = 'default' | 'reload' | 'only-if-cached' | 'no-store';
+
 /** A fully resolved request, ready to be executed by the worker. */
 export interface WorkerRequest {
   /** Absolute URL. Relative URLs cannot be resolved inside a Blob worker. */
@@ -58,6 +68,8 @@ export interface WorkerRequest {
   timeout?: number | null;
   /** Retry policy. `null` (or absent) means a single attempt. */
   retry?: RetryPolicy | null;
+  /** How this request uses the cache. Absent means `'default'`. */
+  cacheMode?: CacheMode;
 }
 
 export interface SerializedError {
@@ -81,6 +93,8 @@ export type OffloadEvent =
   | { type: 'FRESH_DATA'; payload: unknown }
   /** The network returned exactly what was already delivered from the cache. */
   | { type: 'NOT_MODIFIED' }
+  /** Cached data was served without going to the network, for `only-if-cached`. */
+  | { type: 'CACHE_ONLY'; payload: unknown; storedAt: number }
   | { type: 'ERROR'; error: SerializedError }
   | { type: 'CLEARED' };
 
