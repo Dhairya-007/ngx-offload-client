@@ -14,3 +14,4 @@ export {
 } from './lib/offload-client';
 export { OffloadError } from './lib/offload-error';
 export type { OffloadParams, OffloadParamValue } from './lib/params';
+export type { OffloadRetry } from './lib/retry';

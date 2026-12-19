@@ -28,6 +28,14 @@ async function run(req: WorkerRequest, cache: ResponseCache | null, signal?: Abo
   return events;
 }
 
+const retry = (overrides: Partial<WorkerRequest['retry'] & object> = {}) => ({
+  attempts: 2,
+  delay: 100,
+  maxDelay: 10_000,
+  statuses: [500, 503],
+  ...overrides,
+});
+
 describe('executeRequest', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -245,5 +253,93 @@ describe('executeRequest', () => {
     form.append('file', 'contents');
     await run(request({ method: 'POST', body: form }), null);
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: form, headers: {} });
+  });
+
+  describe('retry', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    async function runWithTimers(req: WorkerRequest) {
+      const events: OffloadEvent[] = [];
+      const done = executeRequest(req, null, new AbortController().signal, (e) => events.push(e));
+      await vi.runAllTimersAsync();
+      await done;
+      return events;
+    }
+
+    it('retries a network failure and delivers the eventual success', async () => {
+      fetchMock
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(new Response('[1]'));
+
+      expect(await runWithTimers(request({ retry: retry() }))).toEqual([
+        { type: 'FRESH_DATA', payload: [1] },
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('backs off exponentially, capped at maxDelay', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const timer = vi.spyOn(globalThis, 'setTimeout');
+
+      await runWithTimers(request({ retry: retry({ attempts: 4, delay: 100, maxDelay: 250 }) }));
+
+      expect(timer.mock.calls.map((call) => call[1])).toEqual([100, 200, 250, 250]);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    });
+
+    it('gives up after the last attempt and reports the final failure', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      expect(await runWithTimers(request({ retry: retry({ attempts: 1 }) }))).toEqual([
+        { type: 'ERROR', error: { message: 'Failed to fetch' } },
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries only the configured statuses', async () => {
+      fetchMock.mockResolvedValue(new Response('busy', { status: 503 }));
+      await runWithTimers(request({ retry: retry({ attempts: 1 }) }));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      fetchMock.mockClear().mockResolvedValue(new Response('gone', { status: 404 }));
+      await runWithTimers(request({ retry: retry({ attempts: 1 }) }));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('honours Retry-After, in seconds and as a date', async () => {
+      const timer = vi.spyOn(globalThis, 'setTimeout');
+      fetchMock.mockResolvedValue(
+        new Response('slow down', { status: 503, headers: { 'Retry-After': '2' } }),
+      );
+      await runWithTimers(request({ retry: retry({ attempts: 1, delay: 100 }) }));
+      expect(timer.mock.calls.at(-1)?.[1]).toBe(2_000);
+
+      timer.mockClear();
+      const when = new Date(Date.now() + 3_000).toUTCString();
+      fetchMock.mockResolvedValue(
+        new Response('slow down', { status: 503, headers: { 'Retry-After': when } }),
+      );
+      await runWithTimers(request({ retry: retry({ attempts: 1, delay: 100 }) }));
+      expect(timer.mock.calls.at(-1)?.[1]).toBeGreaterThan(2_000);
+    });
+
+    it('stops retrying as soon as the caller aborts', async () => {
+      const controller = new AbortController();
+      fetchMock.mockImplementation(async () => {
+        controller.abort();
+        throw new TypeError('Failed to fetch');
+      });
+
+      const events: OffloadEvent[] = [];
+      const done = executeRequest(request({ retry: retry() }), null, controller.signal, (e) =>
+        events.push(e),
+      );
+      await vi.runAllTimersAsync();
+      await done;
+
+      expect(events).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

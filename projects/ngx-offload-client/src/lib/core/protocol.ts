@@ -10,9 +10,31 @@ export const BODYLESS_METHODS: readonly HttpMethod[] = ['GET', 'HEAD'];
 
 /**
  * Methods that can be repeated without changing the result beyond the first call, and so are safe
- * to send again when there is no way to tell whether the first attempt went out.
+ * to retry without the caller asking for it, and to send again when there is no way to tell
+ * whether the first attempt went out.
  */
-export const IDEMPOTENT_METHODS: readonly HttpMethod[] = ['GET', 'PUT', 'DELETE'];
+export const IDEMPOTENT_METHODS: readonly HttpMethod[] = [
+  'GET',
+  'HEAD',
+  'OPTIONS',
+  'PUT',
+  'DELETE',
+];
+
+/** Statuses that are worth another attempt: a queue was full, not a request that was wrong. */
+export const DEFAULT_RETRY_STATUSES: readonly number[] = [408, 425, 429, 500, 502, 503, 504];
+
+/** A retry policy with every field filled in, ready to be sent to the worker. */
+export interface RetryPolicy {
+  /** Extra attempts after the first. */
+  attempts: number;
+  /** Delay before the first retry in ms; doubles with each further attempt. */
+  delay: number;
+  /** Upper bound for the backoff delay, and for a `Retry-After` header, in ms. */
+  maxDelay: number;
+  /** HTTP statuses worth retrying. Network failures and timeouts are always retried. */
+  statuses: readonly number[];
+}
 
 export type ResponseType = 'json' | 'text';
 
@@ -31,6 +53,8 @@ export interface WorkerRequest {
   ttl: number | null;
   /** Abort the request after this many milliseconds. `null` (or absent) waits indefinitely. */
   timeout?: number | null;
+  /** Retry policy. `null` (or absent) means a single attempt. */
+  retry?: RetryPolicy | null;
 }
 
 export interface SerializedError {

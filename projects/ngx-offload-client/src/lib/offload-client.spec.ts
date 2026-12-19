@@ -80,6 +80,31 @@ describe('OffloadClient', () => {
     ]);
   });
 
+  it('applies the configured retry policy to idempotent methods only', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const client = setup(provideOffloadClient({ retry: { attempts: 1, delay: 10 } }));
+
+    TestBed.runInInjectionContext(() => client.resource({ url: '/items' }));
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockClear();
+    TestBed.runInInjectionContext(() =>
+      client.resource({ url: '/items', method: 'POST', body: {} }),
+    );
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    TestBed.runInInjectionContext(() =>
+      client.resource({ url: '/items', method: 'POST', body: {}, retry: 1 }),
+    );
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('exposes HTTP failures as OffloadError', async () => {
     fetchMock.mockResolvedValue(new Response('denied', { status: 403 }));
     const res = create(setup());

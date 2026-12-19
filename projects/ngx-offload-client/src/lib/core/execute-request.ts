@@ -1,4 +1,10 @@
-import { OffloadEvent, ResponseType, WorkerRequest } from './protocol';
+import {
+  OffloadEvent,
+  ResponseType,
+  RetryPolicy,
+  SerializedError,
+  WorkerRequest,
+} from './protocol';
 
 export interface CacheEntry {
   key: string;
@@ -53,9 +59,54 @@ export async function executeRequest(
     }
   }
 
+  let text: string;
+  const retry = request.retry ?? null;
+  const maxAttempts = 1 + Math.max(0, retry?.attempts ?? 0);
+
+  for (let attempt = 1; ; attempt++) {
+    const outcome = await attemptFetch(request, signal);
+    if (outcome.kind === 'ok') {
+      text = outcome.text;
+      break;
+    }
+    // A caller's abort is final: no retry, and nothing left to report.
+    if (signal.aborted) return;
+
+    if (retry && attempt < maxAttempts && isRetryable(outcome, retry)) {
+      await sleep(backoffDelay(attempt, outcome, retry), signal);
+      if (signal.aborted) return;
+      continue;
+    }
+    send({ type: 'ERROR', error: outcome.error });
+    return;
+  }
+
+  try {
+    if (text === cachedText) {
+      send({ type: 'NOT_MODIFIED' });
+    } else {
+      send({ type: 'FRESH_DATA', payload: parseBody(text, request.responseType) });
+    }
+  } catch (err) {
+    send({ type: 'ERROR', error: { message: toMessage(err) } });
+    return;
+  }
+
+  // Written after delivery so a slow or failing cache never delays or breaks the response.
+  if (cache && cacheKey !== null) {
+    await cache.put({ key: cacheKey, text, storedAt: startedAt }).catch(() => undefined);
+  }
+}
+
+type Attempt =
+  | { kind: 'ok'; text: string }
+  | { kind: 'http'; status: number; retryAfter: number | null; error: SerializedError }
+  | { kind: 'failed'; timedOut: boolean; error: SerializedError };
+
+/** One pass over the network. Never throws; an abort surfaces as `failed`. */
+async function attemptFetch(request: WorkerRequest, signal: AbortSignal): Promise<Attempt> {
   const timeout = request.timeout ?? null;
   const deadline = timeout !== null && timeout > 0 ? startDeadline(signal, timeout) : null;
-  let text: string;
   try {
     const response = await fetch(request.url, {
       method: request.method,
@@ -66,40 +117,71 @@ export async function executeRequest(
     });
     // Reading the body is part of the request as far as a timeout is concerned: a response that
     // never finishes streaming is just as stuck as one that never arrives.
-    text = await response.text();
-    if (!response.ok) {
-      send({
-        type: 'ERROR',
-        error: {
-          message: `HTTP ${response.status} ${response.statusText}`.trim(),
-          status: response.status,
-          statusText: response.statusText,
-          body: text,
-        },
-      });
-      return;
-    }
-    if (text === cachedText) {
-      send({ type: 'NOT_MODIFIED' });
-    } else {
-      send({ type: 'FRESH_DATA', payload: parseBody(text, request.responseType) });
-    }
+    const text = await response.text();
+    if (response.ok) return { kind: 'ok', text };
+    return {
+      kind: 'http',
+      status: response.status,
+      retryAfter: parseRetryAfter(response.headers.get('Retry-After')),
+      error: {
+        message: `HTTP ${response.status} ${response.statusText}`.trim(),
+        status: response.status,
+        statusText: response.statusText,
+        body: text,
+      },
+    };
   } catch (err) {
-    const message = deadline?.state.timedOut
-      ? `Request timed out after ${timeout} ms`
-      : err instanceof Error
-        ? err.message
-        : String(err);
-    send({ type: 'ERROR', error: { message } });
-    return;
+    const timedOut = deadline?.state.timedOut ?? false;
+    return {
+      kind: 'failed',
+      timedOut,
+      error: { message: timedOut ? `Request timed out after ${timeout} ms` : toMessage(err) },
+    };
   } finally {
     deadline?.release();
   }
+}
 
-  // Written after delivery so a slow or failing cache never delays or breaks the response.
-  if (cache && cacheKey !== null) {
-    await cache.put({ key: cacheKey, text, storedAt: startedAt }).catch(() => undefined);
-  }
+type FailedAttempt = Exclude<Attempt, { kind: 'ok' }>;
+
+function isRetryable(outcome: FailedAttempt, retry: RetryPolicy): boolean {
+  // A connection that was refused or a request that ran out of time can succeed on a second try;
+  // a 404 or a 401 will not, so only the configured statuses come back.
+  return outcome.kind === 'failed' || retry.statuses.includes(outcome.status);
+}
+
+function backoffDelay(attempt: number, outcome: FailedAttempt, retry: RetryPolicy): number {
+  // `Retry-After` is the server telling us when it will be ready; prefer it over guessing.
+  const serverDelay = outcome.kind === 'http' ? outcome.retryAfter : null;
+  const delay = serverDelay ?? retry.delay * 2 ** (attempt - 1);
+  return Math.min(delay, retry.maxDelay);
+}
+
+/** Resolves after `ms`, or as soon as `signal` aborts, so teardown never waits out a backoff. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/** `Retry-After` is either a number of seconds or an HTTP date. Returns milliseconds. */
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
+
+function toMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**

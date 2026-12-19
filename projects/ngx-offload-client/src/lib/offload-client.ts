@@ -16,6 +16,7 @@ import { encodeBody } from './core/body';
 import {
   BODYLESS_METHODS,
   HttpMethod,
+  IDEMPOTENT_METHODS,
   isTerminal,
   OffloadEvent,
   ResponseType,
@@ -23,6 +24,7 @@ import {
 } from './core/protocol';
 import { OffloadError } from './offload-error';
 import { OffloadParams, withParams } from './params';
+import { OffloadRetry, resolveRetry } from './retry';
 import { createTransport, OffloadListener, Transport } from './transport';
 
 const DESTROYED_MESSAGE = 'OffloadClient has been destroyed';
@@ -56,6 +58,11 @@ export interface OffloadRequest {
   ttl?: number | null;
   /** Overrides the configured `timeout` for this request. `null` waits indefinitely. */
   timeout?: number | null;
+  /**
+   * Retry policy for this request, as a number of extra attempts or a full policy. Overrides the
+   * configured default, including for methods that are not idempotent.
+   */
+  retry?: OffloadRetry;
 }
 
 export interface OffloadResourceOptions {
@@ -192,6 +199,15 @@ export class OffloadClient {
       cacheKey,
       ttl: request.ttl !== undefined ? request.ttl : this.config.ttl,
       timeout: request.timeout !== undefined ? request.timeout : this.config.timeout,
+      retry: resolveRetry(
+        request.retry !== undefined
+          ? request.retry
+          : // Repeating a POST or a PATCH can create a second order, so the configured default
+            // only covers methods that are safe to repeat.
+            IDEMPOTENT_METHODS.includes(method)
+            ? this.config.retry
+            : 0,
+      ),
     };
   }
 

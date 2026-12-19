@@ -26,11 +26,11 @@ For the internals (message protocol, cache layout, build pipeline), see [ARCHITE
 
 ## Features
 
-* **Worker-based fetching:** fetching, parsing and caching run in a Web Worker. If the worker can't run, requests run on the main thread without caching, through the same API.
-* **Stale-while-revalidate cache:** IndexedDB cache with expiry (`ttl`), a maximum entry count, and a `clearCache()` for logout.
-* **Signal-based API:** read-only Angular Signals that work in zoneless apps.
-* **No build setup:** the worker ships inside the package. There is nothing to add to `angular.json`.
-* **SSR-safe:** on the server, resources stay `idle` and make no requests.
+- **Worker-based fetching:** fetching, parsing and caching run in a Web Worker. If the worker can't run, requests run on the main thread without caching, through the same API.
+- **Stale-while-revalidate cache:** IndexedDB cache with expiry (`ttl`), a maximum entry count, and a `clearCache()` for logout.
+- **Signal-based API:** read-only Angular Signals that work in zoneless apps.
+- **No build setup:** the worker ships inside the package. There is nothing to add to `angular.json`.
+- **SSR-safe:** on the server, resources stay `idle` and make no requests.
 
 ---
 
@@ -90,6 +90,25 @@ readonly results = this.client.resource<Page<Product>>({
 
 `null` and `undefined` are left out, so optional filters need no branching. Keys are sorted before they are appended, so `{ page: 1, q: 'a' }` and `{ q: 'a', page: 1 }` hit the same cache entry.
 
+### Retries and timeouts
+
+```ts
+provideOffloadClient({
+  timeout: 10_000,
+  retry: { attempts: 3, delay: 300 }, // 300 ms, 600 ms, 1200 ms
+});
+```
+
+Network failures and timeouts are always retried; HTTP responses only when the status is one of `408`, `425`, `429`, `500`, `502`, `503` or `504`. A `Retry-After` header wins over the computed backoff, capped at `maxDelay`.
+
+A configured `retry` applies only to idempotent methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`), so a `POST` is never sent twice behind your back. To retry one anyway, ask for it on the request:
+
+```ts
+this.client.resource({ url: '/api/orders', method: 'POST', body: order, retry: 2 });
+```
+
+Backoff delays are cancelled as soon as the resource is destroyed, so teardown never waits one out.
+
 ### Sending data
 
 Other HTTP methods work the same way. Outside an injection context, for example in a click handler, pass an `injector` so the request is still cancelled when the component is destroyed:
@@ -98,7 +117,7 @@ Other HTTP methods work the same way. Outside an injection context, for example 
 import { Component, inject, Injector } from '@angular/core';
 import { OffloadClient, OffloadResource } from 'ngx-offload-client';
 
-@Component({ /* ... */ })
+@Component({/* ... */})
 export class NewUserComponent {
   private readonly client = inject(OffloadClient);
   private readonly injector = inject(Injector);
@@ -143,15 +162,16 @@ bootstrapApplication(AppComponent, {
 });
 ```
 
-| Option        | Default                | Description                                                             |
-| ------------- | ---------------------- | ----------------------------------------------------------------------- |
-| `baseUrl`     | document base URI      | Prefix for relative request URLs.                                       |
-| `headers`     | `{}`                   | Headers for every request. A function is called again for each request. |
-| `credentials` | `'same-origin'`        | Default fetch `credentials` mode.                                       |
-| `dbName`      | `'ngx-offload-client'` | IndexedDB database name.                                                |
-| `maxEntries`  | `200`                  | Maximum cached responses; the oldest are evicted first. `0` = no limit. |
-| `ttl`         | `null`                 | Maximum age of cached data in ms. `null` = never expires.               |
-| `timeout`     | `null`                 | Abort a request after this many ms. `null` = wait indefinitely.         |
+| Option        | Default                | Description                                                                    |
+| ------------- | ---------------------- | ------------------------------------------------------------------------------ |
+| `baseUrl`     | document base URI      | Prefix for relative request URLs.                                              |
+| `headers`     | `{}`                   | Headers for every request. A function is called again for each request.        |
+| `credentials` | `'same-origin'`        | Default fetch `credentials` mode.                                              |
+| `dbName`      | `'ngx-offload-client'` | IndexedDB database name.                                                       |
+| `maxEntries`  | `200`                  | Maximum cached responses; the oldest are evicted first. `0` = no limit.        |
+| `ttl`         | `null`                 | Maximum age of cached data in ms. `null` = never expires.                      |
+| `timeout`     | `null`                 | Abort a request after this many ms. `null` = wait indefinitely.                |
+| `retry`       | `0`                    | Extra attempts for failed requests, or a full policy. Idempotent methods only. |
 
 Register `provideOffloadClient()` in the application's root providers. `OffloadClient` is a root service, so providers in lazy routes are not used.
 
@@ -161,37 +181,38 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 
 **Request**
 
-| Option         | Default               | Description                                                                                                                 |
-| -------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `url`          | (required)            | Absolute, or relative to `baseUrl`.                                                                                         |
-| `method`       | `'GET'`               | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` or `DELETE`. `GET` and `HEAD` reject a `body`.                             |
-| `params`       | none                  | Query parameters. Keys are sorted, `null`/`undefined` are dropped, arrays repeat the key, `Date` becomes ISO 8601.          |
-| `headers`      | none                  | Merged over the configured headers.                                                                                         |
+| Option         | Default               | Description                                                                                                                                                                                             |
+| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`          | (required)            | Absolute, or relative to `baseUrl`.                                                                                                                                                                     |
+| `method`       | `'GET'`               | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` or `DELETE`. `GET` and `HEAD` reject a `body`.                                                                                                         |
+| `params`       | none                  | Query parameters. Keys are sorted, `null`/`undefined` are dropped, arrays repeat the key, `Date` becomes ISO 8601.                                                                                      |
+| `headers`      | none                  | Merged over the configured headers.                                                                                                                                                                     |
 | `body`         | none                  | A string, `Blob`, `ArrayBuffer` or typed array is sent as-is; a `FormData` or `URLSearchParams` is encoded on the main thread first (neither can be posted to a worker); anything else is sent as JSON. |
-| `credentials`  | from config           | Fetch `credentials` mode for this request.                                                                                  |
-| `responseType` | `'json'`              | `'json'` or `'text'`. An empty JSON body becomes `null`.                                                                    |
-| `cacheKey`     | `"GET <url>"` for GET | Other methods are cached only when a key is given. `false` disables caching.                                                |
-| `ttl`          | from config           | Overrides the configured `ttl`.                                                                                             |
-| `timeout`      | from config           | Abort this request after this many ms.                                                                                      |
+| `credentials`  | from config           | Fetch `credentials` mode for this request.                                                                                                                                                              |
+| `responseType` | `'json'`              | `'json'` or `'text'`. An empty JSON body becomes `null`.                                                                                                                                                |
+| `cacheKey`     | `"GET <url>"` for GET | Other methods are cached only when a key is given. `false` disables caching.                                                                                                                            |
+| `ttl`          | from config           | Overrides the configured `ttl`.                                                                                                                                                                         |
+| `timeout`      | from config           | Abort this request after this many ms.                                                                                                                                                                  |
+| `retry`        | from config           | `2`, or `{ attempts, delay, maxDelay, statuses }`. Set per request to retry a `POST` or `PATCH`.                                                                                                        |
 
 **Options**
 
-| Option          | Description                                                                         |
-| --------------- | ----------------------------------------------------------------------------------- |
+| Option          | Description                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------ |
 | `injector`      | Cancels the resource when this injector is destroyed. Needed outside an injection context. |
-| `manualCleanup` | Skips automatic cleanup. Call `destroy()` yourself.                                 |
+| `manualCleanup` | Skips automatic cleanup. Call `destroy()` yourself.                                        |
 
 **Returns an `OffloadResource<T>`**
 
-| Member        | Description                                                                         |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `value()`     | Latest data: cached first, then from the network. Kept when a request fails.        |
-| `status()`    | `'idle'`, `'loading'`, `'resolved'` or `'error'`.                                   |
-| `source()`    | `'cache'` or `'network'`: where `value()` came from.                                |
-| `error()`     | An `OffloadError` when the latest request failed, otherwise `undefined`.            |
-| `isLoading()` | `true` while a request is in flight (cached data may already be shown).             |
-| `reload()`    | Runs the request again and cancels the one in flight.                               |
-| `destroy()`   | Cancels the request and stops updates.                                              |
+| Member        | Description                                                                  |
+| ------------- | ---------------------------------------------------------------------------- |
+| `value()`     | Latest data: cached first, then from the network. Kept when a request fails. |
+| `status()`    | `'idle'`, `'loading'`, `'resolved'` or `'error'`.                            |
+| `source()`    | `'cache'` or `'network'`: where `value()` came from.                         |
+| `error()`     | An `OffloadError` when the latest request failed, otherwise `undefined`.     |
+| `isLoading()` | `true` while a request is in flight (cached data may already be shown).      |
+| `reload()`    | Runs the request again and cancels the one in flight.                        |
+| `destroy()`   | Cancels the request and stops updates.                                       |
 
 ### `OffloadClient.clearCache()`
 
@@ -205,10 +226,10 @@ Extends `Error`. For HTTP errors (any non-2xx response) it also has `status`, `s
 
 ## Things to know
 
-* **HttpClient interceptors don't apply.** Requests are made with `fetch` inside the worker. Use the `headers` config function for auth tokens.
-* **Content Security Policy:** the worker is started from a `blob:` URL. If your app sets a CSP, allow `worker-src blob:`. If the browser blocks the worker anyway, requests run on the main thread without caching.
-* **Each resource makes its own request.** Two components asking for the same URL make two requests; they share the cache entry.
-* **Server-side rendering:** on the server, resources stay `idle`. The browser makes the request after hydration.
+- **HttpClient interceptors don't apply.** Requests are made with `fetch` inside the worker. Use the `headers` config function for auth tokens.
+- **Content Security Policy:** the worker is started from a `blob:` URL. If your app sets a CSP, allow `worker-src blob:`. If the browser blocks the worker anyway, requests run on the main thread without caching.
+- **Each resource makes its own request.** Two components asking for the same URL make two requests; they share the cache entry.
+- **Server-side rendering:** on the server, resources stay `idle`. The browser makes the request after hydration.
 
 ---
 
