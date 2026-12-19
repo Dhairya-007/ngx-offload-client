@@ -371,6 +371,7 @@ npm install
 npm test        # bundles the worker, then runs the unit tests (Vitest)
 npm run build   # bundles the worker, then builds the library into dist/ngx-offload-client
 npm run watch   # development build in watch mode
+npm run format  # format projects/ and scripts/ with Prettier (CI checks this)
 ```
 
 The worker ([offload.worker.ts](projects/ngx-offload-client/src/lib/workers/offload.worker.ts)) is type-checked and bundled together with `idb` by [scripts/build-worker.mjs](scripts/build-worker.mjs) into a generated `offload-worker.source.ts` file, which is not committed. The script runs automatically before `build`, `watch` and `test`. `watch` does not pick up worker changes: run `npm run build:worker` after editing worker or `core/` code.
