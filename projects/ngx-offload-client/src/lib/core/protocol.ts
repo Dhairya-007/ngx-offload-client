@@ -21,6 +21,9 @@ export const IDEMPOTENT_METHODS: readonly HttpMethod[] = [
   'DELETE',
 ];
 
+/** Methods that only read, so two identical ones in flight can share a single response. */
+export const SAFE_METHODS: readonly HttpMethod[] = ['GET', 'HEAD', 'OPTIONS'];
+
 /** Statuses that are worth another attempt: a queue was full, not a request that was wrong. */
 export const DEFAULT_RETRY_STATUSES: readonly number[] = [408, 425, 429, 500, 502, 503, 504];
 

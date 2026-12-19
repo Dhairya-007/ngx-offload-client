@@ -1,0 +1,130 @@
+import { dedupeKey, Emit, InflightRequests } from './inflight';
+import { OffloadEvent, WorkerRequest } from './protocol';
+
+function request(overrides: Partial<WorkerRequest> = {}): WorkerRequest {
+  return {
+    url: 'https://api.test/items',
+    method: 'GET',
+    headers: {},
+    credentials: 'same-origin',
+    responseType: 'json',
+    cacheKey: null,
+    ttl: null,
+    ...overrides,
+  };
+}
+
+describe('dedupeKey', () => {
+  it('matches requests that must return the same thing', () => {
+    expect(dedupeKey(request())).toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ headers: { a: '1', b: '2' } }))).toBe(
+      dedupeKey(request({ headers: { b: '2', a: '1' } })),
+    );
+  });
+
+  it('separates requests that may not', () => {
+    expect(dedupeKey(request({ url: 'https://api.test/other' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ responseType: 'text' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ credentials: 'include' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ headers: { Authorization: 'Bearer a' } }))).not.toBe(
+      dedupeKey(request({ headers: { Authorization: 'Bearer b' } })),
+    );
+  });
+
+  it('refuses to share anything that writes', () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
+      expect(dedupeKey(request({ method }))).toBeNull();
+    }
+  });
+});
+
+describe('InflightRequests', () => {
+  const fresh: OffloadEvent = { type: 'FRESH_DATA', payload: [1] };
+
+  function collect() {
+    const events: OffloadEvent[] = [];
+    const emit: Emit = (event) => events.push(event);
+    return { events, emit };
+  }
+
+  it('runs one request for several listeners and fans out its events', async () => {
+    const inflight = new InflightRequests();
+    const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => {
+      await Promise.resolve();
+      emit({ type: 'CACHE_HIT', payload: [0], storedAt: 1 });
+      emit(fresh);
+    });
+    const first = collect();
+    const second = collect();
+
+    inflight.join('k', run, first.emit);
+    inflight.join('k', run, second.emit);
+    await vi.waitFor(() => expect(first.events).toHaveLength(2));
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(second.events).toEqual(first.events);
+    expect(inflight.size).toBe(0);
+  });
+
+  it('starts a new request once the previous one is done', async () => {
+    const inflight = new InflightRequests();
+    const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => emit(fresh));
+
+    inflight.join('k', run, collect().emit);
+    inflight.join('k', run, collect().emit);
+
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('never shares a null key', async () => {
+    const inflight = new InflightRequests();
+    const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => {
+      await Promise.resolve();
+      emit(fresh);
+    });
+
+    inflight.join(null, run, collect().emit);
+    inflight.join(null, run, collect().emit);
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(inflight.size).toBe(0);
+  });
+
+  it('aborts the shared request only when the last listener leaves', async () => {
+    const inflight = new InflightRequests();
+    let signal: AbortSignal | undefined;
+    const run = async (s: AbortSignal) => {
+      signal = s;
+      await new Promise(() => {});
+    };
+
+    const leaveFirst = inflight.join('k', run, collect().emit);
+    const leaveSecond = inflight.join('k', run, collect().emit);
+
+    leaveFirst();
+    expect(signal?.aborted).toBe(false);
+    expect(inflight.size).toBe(1);
+
+    leaveSecond();
+    expect(signal?.aborted).toBe(true);
+    expect(inflight.size).toBe(0);
+  });
+
+  it('stops delivering to a listener that has left', async () => {
+    const inflight = new InflightRequests();
+    let deliver: Emit | undefined;
+    const run = async (_signal: AbortSignal, emit: Emit) => {
+      deliver = emit;
+      await new Promise(() => {});
+    };
+    const staying = collect();
+    const leaving = collect();
+
+    inflight.join('k', run, staying.emit);
+    inflight.join('k', run, leaving.emit)();
+
+    deliver!(fresh);
+    expect(staying.events).toEqual([fresh]);
+    expect(leaving.events).toEqual([]);
+  });
+});
