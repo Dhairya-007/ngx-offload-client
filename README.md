@@ -312,9 +312,53 @@ Extends `Error`. For HTTP errors (any non-2xx response) it also has `status`, `s
 
 ---
 
+## Recipes
+
+**Search as you type, with one request per term**
+
+```ts
+readonly term = signal('');
+readonly results = this.client.resource<Product[]>(() => ({
+  url: '/api/search',
+  params: { q: this.term() },
+  ttl: 60_000,
+}));
+```
+
+Each new term cancels the request in flight and keeps the last results on screen. Repeating a term that is still cached answers from disk.
+
+**Mutate, then refresh what it touched**
+
+```ts
+async archive(id: string) {
+  await this.client.request({ url: `/api/users/${id}`, method: 'DELETE' });
+  await this.client.invalidate({ prefix: '/api/users' });
+  this.users.reload();
+}
+```
+
+**Offline-first screen**
+
+```ts
+readonly feed = this.client.resource<Post[]>({ url: '/api/feed', cacheMode: 'only-if-cached' });
+```
+
+Renders from IndexedDB with no request at all. Pair it with a `'reload'` resource behind a refresh button.
+
+**Show how stale the data is**
+
+```ts
+@if (feed.source() === 'cache') {
+  <p>Showing data from {{ feed.updatedAt() | date: 'short' }}</p>
+}
+```
+
+---
+
 ## Roadmap
 
 - [x] **Phase 1 (1.0):** Web Worker offloading for REST APIs, IndexedDB caching and Angular Signals.
+- [x] **Phase 1.5 (1.1):** Reactive requests, query parameters, timeouts, retries with backoff, request deduplication, cache modes, targeted invalidation, prefetching and a promise API.
 - [ ] **Phase 2:** Multi-tenant configuration (interceptors and guards handled in the worker).
 - [ ] **Phase 3:** High-frequency streams (WebSockets and SSE) with background buffering and configurable UI update throttling.
 
