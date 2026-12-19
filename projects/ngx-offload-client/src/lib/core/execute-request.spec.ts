@@ -157,6 +157,53 @@ describe('executeRequest', () => {
     expect((await run(request(), null))[0].type).toBe('ERROR');
   });
 
+  it('aborts a request that outruns its timeout', async () => {
+    vi.useFakeTimers();
+    let aborted: AbortSignal | undefined;
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          aborted = init.signal!;
+          init.signal!.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
+    );
+
+    const events: OffloadEvent[] = [];
+    const done = executeRequest(
+      request({ timeout: 2_000 }),
+      null,
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    await vi.advanceTimersByTimeAsync(2_000);
+    await done;
+
+    expect(aborted?.aborted).toBe(true);
+    expect(events).toEqual([
+      { type: 'ERROR', error: { message: 'Request timed out after 2000 ms' } },
+    ]);
+    vi.useRealTimers();
+  });
+
+  it('leaves the timer off when no timeout is set', async () => {
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    await run(request(), null);
+    expect(timer).not.toHaveBeenCalled();
+    timer.mockRestore();
+  });
+
+  it('keeps a caller abort distinguishable from a timeout', async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(async () => {
+      controller.abort();
+      throw new DOMException('aborted', 'AbortError');
+    });
+
+    expect(await run(request({ timeout: 10_000 }), null, controller.signal)).toEqual([]);
+  });
+
   it('emits nothing once aborted', async () => {
     const controller = new AbortController();
     fetchMock.mockImplementation(async () => {

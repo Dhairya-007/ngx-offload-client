@@ -53,6 +53,8 @@ export async function executeRequest(
     }
   }
 
+  const timeout = request.timeout ?? null;
+  const deadline = timeout !== null && timeout > 0 ? startDeadline(signal, timeout) : null;
   let text: string;
   try {
     const response = await fetch(request.url, {
@@ -60,8 +62,10 @@ export async function executeRequest(
       headers: buildHeaders(request),
       body: encodeBody(request.body),
       credentials: request.credentials,
-      signal,
+      signal: deadline?.signal ?? signal,
     });
+    // Reading the body is part of the request as far as a timeout is concerned: a response that
+    // never finishes streaming is just as stuck as one that never arrives.
     text = await response.text();
     if (!response.ok) {
       send({
@@ -81,14 +85,47 @@ export async function executeRequest(
       send({ type: 'FRESH_DATA', payload: parseBody(text, request.responseType) });
     }
   } catch (err) {
-    send({ type: 'ERROR', error: { message: err instanceof Error ? err.message : String(err) } });
+    const message = deadline?.state.timedOut
+      ? `Request timed out after ${timeout} ms`
+      : err instanceof Error
+        ? err.message
+        : String(err);
+    send({ type: 'ERROR', error: { message } });
     return;
+  } finally {
+    deadline?.release();
   }
 
   // Written after delivery so a slow or failing cache never delays or breaks the response.
   if (cache && cacheKey !== null) {
     await cache.put({ key: cacheKey, text, storedAt: startedAt }).catch(() => undefined);
   }
+}
+
+/**
+ * An abort signal that follows `signal` and also aborts after `timeout` ms. The original signal is
+ * left untouched, so a timeout stays distinguishable from a caller's abort.
+ */
+function startDeadline(signal: AbortSignal, timeout: number) {
+  const controller = new AbortController();
+  if (signal.aborted) controller.abort();
+  const onAbort = () => controller.abort();
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  const state = { timedOut: false };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    controller.abort();
+  }, timeout);
+
+  return {
+    signal: controller.signal,
+    state,
+    release: () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 function isExpired(entry: CacheEntry, ttl: number | null): boolean {

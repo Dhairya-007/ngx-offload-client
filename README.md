@@ -151,6 +151,7 @@ bootstrapApplication(AppComponent, {
 | `dbName`      | `'ngx-offload-client'` | IndexedDB database name.                                                |
 | `maxEntries`  | `200`                  | Maximum cached responses; the oldest are evicted first. `0` = no limit. |
 | `ttl`         | `null`                 | Maximum age of cached data in ms. `null` = never expires.               |
+| `timeout`     | `null`                 | Abort a request after this many ms. `null` = wait indefinitely.         |
 
 Register `provideOffloadClient()` in the application's root providers. `OffloadClient` is a root service, so providers in lazy routes are not used.
 
@@ -171,6 +172,7 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 | `responseType` | `'json'`              | `'json'` or `'text'`. An empty JSON body becomes `null`.                                                                    |
 | `cacheKey`     | `"GET <url>"` for GET | Other methods are cached only when a key is given. `false` disables caching.                                                |
 | `ttl`          | from config           | Overrides the configured `ttl`.                                                                                             |
+| `timeout`      | from config           | Abort this request after this many ms.                                                                                      |
 
 **Options**
 

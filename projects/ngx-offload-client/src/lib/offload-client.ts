@@ -54,6 +54,8 @@ export interface OffloadRequest {
   cacheKey?: string | false;
   /** Overrides the configured `ttl` for this request. */
   ttl?: number | null;
+  /** Overrides the configured `timeout` for this request. `null` waits indefinitely. */
+  timeout?: number | null;
 }
 
 export interface OffloadResourceOptions {
@@ -189,6 +191,7 @@ export class OffloadClient {
       responseType: request.responseType ?? 'json',
       cacheKey,
       ttl: request.ttl !== undefined ? request.ttl : this.config.ttl,
+      timeout: request.timeout !== undefined ? request.timeout : this.config.timeout,
     };
   }
 

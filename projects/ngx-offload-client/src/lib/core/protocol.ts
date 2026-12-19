@@ -29,6 +29,8 @@ export interface WorkerRequest {
   cacheKey: string | null;
   /** Max age of a cached entry in milliseconds. `null` means it never expires. */
   ttl: number | null;
+  /** Abort the request after this many milliseconds. `null` (or absent) waits indefinitely. */
+  timeout?: number | null;
 }
 
 export interface SerializedError {

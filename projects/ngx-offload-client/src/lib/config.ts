@@ -16,6 +16,11 @@ export interface OffloadClientConfig {
   maxEntries?: number;
   /** Default max age of cached data in ms. `null` (default) means cached data never expires. */
   ttl?: number | null;
+  /**
+   * Default timeout in ms, applied to every request. `null` (default) waits indefinitely, which is
+   * what `fetch` does on its own.
+   */
+  timeout?: number | null;
 }
 
 export type ResolvedOffloadClientConfig = Required<Omit<OffloadClientConfig, 'baseUrl'>> &
@@ -27,6 +32,7 @@ const DEFAULT_CONFIG: ResolvedOffloadClientConfig = {
   dbName: 'ngx-offload-client',
   maxEntries: 200,
   ttl: null,
+  timeout: null,
 };
 
 export const OFFLOAD_CLIENT_CONFIG = new InjectionToken<ResolvedOffloadClientConfig>(
