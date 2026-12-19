@@ -358,7 +358,7 @@ Renders from IndexedDB with no request at all. Pair it with a `'reload'` resourc
 ## Roadmap
 
 - [x] **Phase 1 (1.0):** Web Worker offloading for REST APIs, IndexedDB caching and Angular Signals.
-- [x] **Phase 1.5 (1.1):** Reactive requests, query parameters, timeouts, retries with backoff, request deduplication, cache modes, targeted invalidation, prefetching and a promise API.
+- [x] **Phase 1.5:** Reactive requests, query parameters, timeouts, retries with backoff, request deduplication, cache modes, targeted invalidation, prefetching and a promise API.
 - [ ] **Phase 2:** Multi-tenant configuration (interceptors and guards handled in the worker).
 - [ ] **Phase 3:** High-frequency streams (WebSockets and SSE) with background buffering and configurable UI update throttling.
 
