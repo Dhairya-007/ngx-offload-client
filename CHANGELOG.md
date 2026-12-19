@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A worker that died with requests in flight had every one of them re-sent on the main thread, including a `POST` or `PATCH` the worker may already have sent. Only idempotent methods are repeated now; the rest fail with an error that says so.
 - The client could start a new worker after its injector was destroyed, leaving one running with nothing to terminate it.
 - A worker reply that failed to deserialize (`messageerror`) left the resource loading forever; it now falls back to the main thread like any other dead worker.
+- `clearCache()` and `invalidate()` reported success when the worker died before running them, although the entries were still in IndexedDB and would be served again.
 
 ## [1.0.0] - 2026-12-06
 
