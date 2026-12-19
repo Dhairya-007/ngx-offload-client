@@ -3,7 +3,10 @@
  * Everything here must stay structured-cloneable.
  */
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** Methods that fetch rejects a body on. */
+export const BODYLESS_METHODS: readonly HttpMethod[] = ['GET', 'HEAD'];
 
 /**
  * Methods that can be repeated without changing the result beyond the first call, and so are safe

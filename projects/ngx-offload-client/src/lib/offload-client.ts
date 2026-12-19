@@ -13,7 +13,14 @@ import {
 } from '@angular/core';
 import { OFFLOAD_CLIENT_CONFIG } from './config';
 import { encodeBody } from './core/body';
-import { HttpMethod, isTerminal, OffloadEvent, ResponseType, WorkerRequest } from './core/protocol';
+import {
+  BODYLESS_METHODS,
+  HttpMethod,
+  isTerminal,
+  OffloadEvent,
+  ResponseType,
+  WorkerRequest,
+} from './core/protocol';
 import { OffloadError } from './offload-error';
 import { OffloadParams, withParams } from './params';
 import { createTransport, OffloadListener, Transport } from './transport';
@@ -160,6 +167,11 @@ export class OffloadClient {
 
   private resolveRequest(request: OffloadRequest): WorkerRequest {
     const method = request.method ?? 'GET';
+    if (request.body !== undefined && BODYLESS_METHODS.includes(method)) {
+      throw new Error(
+        `A ${method} request cannot have a body. Use \`params\` to send data in the query string.`,
+      );
+    }
     const url = withParams(this.resolveUrl(request.url), request.params);
     const defaultHeaders =
       typeof this.config.headers === 'function' ? this.config.headers() : this.config.headers;

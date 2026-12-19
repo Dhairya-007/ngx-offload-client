@@ -163,7 +163,7 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 | Option         | Default               | Description                                                                                                                 |
 | -------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `url`          | (required)            | Absolute, or relative to `baseUrl`.                                                                                         |
-| `method`       | `'GET'`               | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.                                                                                  |
+| `method`       | `'GET'`               | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` or `DELETE`. `GET` and `HEAD` reject a `body`.                             |
 | `params`       | none                  | Query parameters. Keys are sorted, `null`/`undefined` are dropped, arrays repeat the key, `Date` becomes ISO 8601.          |
 | `headers`      | none                  | Merged over the configured headers.                                                                                         |
 | `body`         | none                  | A string, `Blob`, `ArrayBuffer` or typed array is sent as-is; a `FormData` or `URLSearchParams` is encoded on the main thread first (neither can be posted to a worker); anything else is sent as JSON. |

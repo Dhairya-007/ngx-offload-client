@@ -58,6 +58,28 @@ describe('OffloadClient', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/items?page=2&q=shoes');
   });
 
+  it('rejects a body on a method that cannot carry one', () => {
+    const client = setup();
+    const res = TestBed.runInInjectionContext(() =>
+      client.resource({ url: '/items', body: { a: 1 } }),
+    );
+
+    expect(res.status()).toBe('error');
+    expect(res.error()?.message).toMatch(/cannot have a body/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends HEAD and OPTIONS requests', async () => {
+    const client = setup();
+    TestBed.runInInjectionContext(() => client.resource({ url: '/items', method: 'HEAD' }));
+    TestBed.runInInjectionContext(() => client.resource({ url: '/items', method: 'OPTIONS' }));
+
+    expect(fetchMock.mock.calls.map((call: unknown[]) => (call[1] as RequestInit).method)).toEqual([
+      'HEAD',
+      'OPTIONS',
+    ]);
+  });
+
   it('exposes HTTP failures as OffloadError', async () => {
     fetchMock.mockResolvedValue(new Response('denied', { status: 403 }));
     const res = create(setup());
