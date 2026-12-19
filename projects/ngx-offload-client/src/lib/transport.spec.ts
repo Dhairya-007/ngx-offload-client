@@ -29,7 +29,10 @@ const request: WorkerRequest = {
 describe('WorkerTransport', () => {
   beforeEach(() => {
     vi.stubGlobal('Worker', FakeWorker);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[1]')));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('[1]')),
+    );
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   });

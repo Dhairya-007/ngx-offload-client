@@ -37,7 +37,11 @@ export async function executeRequest(
   let cachedText: string | undefined;
   if (cache && cacheKey !== null) {
     const entry = await cache.get(cacheKey).catch(() => undefined);
-    if (entry && (request.ttl === null || Date.now() - entry.storedAt <= request.ttl)) {
+    if (entry && isExpired(entry, request.ttl)) {
+      // Expired entries are never read again, so drop them instead of letting them occupy a slot
+      // until overflow eviction gets to them.
+      await cache.delete(cacheKey).catch(() => undefined);
+    } else if (entry) {
       try {
         const payload = parseBody(entry.text, request.responseType);
         cachedText = entry.text;
@@ -85,6 +89,10 @@ export async function executeRequest(
   if (cache && cacheKey !== null) {
     await cache.put({ key: cacheKey, text, storedAt: startedAt }).catch(() => undefined);
   }
+}
+
+function isExpired(entry: CacheEntry, ttl: number | null): boolean {
+  return ttl !== null && Date.now() - entry.storedAt > ttl;
 }
 
 function parseBody(text: string, responseType: ResponseType): unknown {

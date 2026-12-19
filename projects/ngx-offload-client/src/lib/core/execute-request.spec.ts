@@ -73,12 +73,24 @@ describe('executeRequest', () => {
     expect(events[0]).toEqual({ type: 'CACHE_HIT', payload: 0, storedAt: 5 });
   });
 
-  it('skips expired cache entries', async () => {
+  it('skips expired cache entries and deletes them', async () => {
     const cache = new MemoryCache();
     cache.entries.set('k', { key: 'k', text: '[1]', storedAt: Date.now() - 10_000 });
 
     const events = await run(request({ cacheKey: 'k', ttl: 1_000 }), cache);
     expect(events.map((e) => e.type)).toEqual(['FRESH_DATA']);
+    expect(cache.delete).toHaveBeenCalledWith('k');
+  });
+
+  it('keeps an entry that is exactly at the ttl boundary', async () => {
+    const cache = new MemoryCache();
+    vi.spyOn(Date, 'now').mockReturnValue(11_000);
+    cache.entries.set('k', { key: 'k', text: '[1]', storedAt: 10_000 });
+
+    const events = await run(request({ cacheKey: 'k', ttl: 1_000 }), cache);
+    expect(events.map((e) => e.type)).toEqual(['CACHE_HIT', 'FRESH_DATA']);
+    expect(cache.delete).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it('drops corrupt cache entries and still fetches', async () => {
