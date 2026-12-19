@@ -10,6 +10,8 @@ import { OFFLOAD_WORKER_SOURCE } from './workers/offload-worker.source';
 
 export type OffloadListener = (event: OffloadEvent) => void;
 
+const DESTROYED_MESSAGE = 'The offload transport was destroyed before the operation finished';
+
 export interface Transport {
   /** Starts a request. Returns a function that aborts it. */
   send(request: WorkerRequest, listener: OffloadListener): () => void;
@@ -106,7 +108,14 @@ class WorkerTransport implements Transport {
 
   destroy(): void {
     this.fallback?.destroy();
-    this.pending.clear();
+    for (const [id, entry] of this.pending) {
+      this.pending.delete(id);
+      // A request listener belongs to a resource that is being torn down too, but a cache
+      // operation is awaited by application code that would otherwise never be resumed.
+      if (!entry.request) {
+        entry.listener({ type: 'ERROR', error: { message: DESTROYED_MESSAGE } });
+      }
+    }
     this.worker.terminate();
     URL.revokeObjectURL(this.scriptUrl);
   }

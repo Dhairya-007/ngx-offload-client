@@ -57,4 +57,25 @@ describe('WorkerTransport', () => {
     expect(FakeWorker.last.terminate).toHaveBeenCalled();
     await expect(transport.clearCache()).resolves.toBeUndefined();
   });
+
+  it('rejects a pending clearCache() when the transport is destroyed', async () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+    const cleared = transport.clearCache();
+
+    transport.destroy();
+
+    await expect(cleared).rejects.toThrow(/destroyed/);
+  });
+
+  it('delivers a CLEARED reply to the caller that asked for it', async () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+    const cleared = transport.clearCache();
+
+    const clear = FakeWorker.last.posted.at(-1) as { id: number };
+    FakeWorker.last.dispatchEvent(
+      Object.assign(new Event('message'), { data: { type: 'CLEARED', id: clear.id } }),
+    );
+
+    await expect(cleared).resolves.toBeUndefined();
+  });
 });
