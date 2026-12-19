@@ -225,6 +225,23 @@ describe('OffloadClient', () => {
     expect(await sent.text()).toBe('grant_type=refresh_token');
   });
 
+  describe('prefetch()', () => {
+    it('reports success and failure without throwing', async () => {
+      const client = setup();
+      await expect(client.prefetch({ url: '/items' })).resolves.toBe(true);
+
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(client.prefetch({ url: '/items' })).resolves.toBe(false);
+    });
+
+    it('makes no request on the server', async () => {
+      const client = setup({ provide: PLATFORM_ID, useValue: 'server' });
+
+      await expect(client.prefetch({ url: '/items' })).resolves.toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('request()', () => {
     it('resolves with the network response', async () => {
       await expect(setup().request<{ ok: boolean }>({ url: '/items' })).resolves.toEqual({

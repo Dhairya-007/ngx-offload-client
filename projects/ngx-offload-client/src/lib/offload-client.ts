@@ -202,6 +202,28 @@ export class OffloadClient {
   }
 
   /**
+   * Warms the cache for a request the user is likely to make next, e.g. on hover over a link, so
+   * the next screen renders from disk instead of waiting for the network.
+   *
+   * Nothing is delivered anywhere and nothing is thrown: the promise resolves to whether a usable
+   * response is in the cache afterwards. A fresh cached copy is left alone instead of being
+   * revalidated, so prefetching the same target repeatedly costs one request, not one per call.
+   */
+  async prefetch(request: OffloadRequest): Promise<boolean> {
+    if (!this.isBrowser) return false;
+    try {
+      await this.request({ ...request, cacheMode: 'only-if-cached' });
+      return true;
+    } catch {
+      // Not cached, or no longer fresh enough; fetch it for real.
+    }
+    return this.request(request).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /**
    * Deletes every cached response, e.g. on logout. Resolves once the cache is empty, and rejects
    * if it could not be emptied — including when the client has already been destroyed, since a
    * logout flow that treats a resolved promise as "the cache is gone" would be wrong.

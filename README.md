@@ -248,6 +248,16 @@ controller.abort();
 
 Caching, retries and timeouts behave exactly as they do for `resource()`, but the promise settles once, on the final result — a cached copy is not delivered separately. It rejects with an `OffloadError`, including on the server, where no request is made.
 
+### `OffloadClient.prefetch(request)`
+
+Warms the cache for something the user has not asked for yet:
+
+```ts
+<a (mouseenter)="client.prefetch({ url: `/api/products/${id}` })" [routerLink]="...">
+```
+
+Resolves to whether a usable response is in the cache afterwards, and never rejects, so it is safe to fire and forget. A cached copy that is still fresh is left alone, so prefetching the same target on every hover costs one request rather than one per hover.
+
 ### `OffloadClient.clearCache()`
 
 Deletes every cached response. Returns a `Promise<void>` that resolves once the cache is empty and **rejects if it could not be emptied** — including when the client's injector has already been destroyed, so a logout flow never mistakes "nothing happened" for "the cache is gone". On the server it resolves immediately, since there is no cache there.
