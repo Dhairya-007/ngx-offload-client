@@ -31,6 +31,25 @@ describe('dedupeKey', () => {
     );
   });
 
+  it('separates requests whose cache handling differs', () => {
+    // The group's creator decides what happens to the response, so these must never share one.
+    expect(dedupeKey(request({ cacheMode: 'no-store' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ cacheMode: 'only-if-cached' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ cacheMode: 'reload' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ cacheKey: 'other' }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ ttl: 1_000 }))).not.toBe(dedupeKey(request()));
+    expect(dedupeKey(request({ timeout: 1_000 }))).not.toBe(dedupeKey(request()));
+    expect(
+      dedupeKey(request({ retry: { attempts: 1, delay: 1, maxDelay: 1, statuses: [] } })),
+    ).not.toBe(dedupeKey(request()));
+  });
+
+  it('ignores the order keys were written in', () => {
+    expect(dedupeKey({ ...request(), ttl: null, cacheMode: 'default' })).toBe(
+      dedupeKey({ cacheMode: 'default', ...request(), ttl: null }),
+    );
+  });
+
   it('refuses to share anything that writes', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
       expect(dedupeKey(request({ method }))).toBeNull();
