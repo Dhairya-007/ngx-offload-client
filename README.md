@@ -233,6 +233,21 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 | `reload()`    | Runs the request again and cancels the one in flight.                        |
 | `destroy()`   | Cancels the request and stops updates.                                       |
 
+### `OffloadClient.request<T>(request, options?)`
+
+The same request pipeline as a promise, for code that has nowhere to put a signal: a route guard, a resolver, a form submit.
+
+```ts
+const user = await this.client.request<User>({ url: '/api/users/7' });
+
+// Cancellable:
+const controller = new AbortController();
+const slow = this.client.request<Report>({ url: '/api/report' }, { signal: controller.signal });
+controller.abort();
+```
+
+Caching, retries and timeouts behave exactly as they do for `resource()`, but the promise settles once, on the final result — a cached copy is not delivered separately. It rejects with an `OffloadError`, including on the server, where no request is made.
+
 ### `OffloadClient.clearCache()`
 
 Deletes every cached response. Returns a `Promise<void>` that resolves once the cache is empty and **rejects if it could not be emptied** — including when the client's injector has already been destroyed, so a logout flow never mistakes "nothing happened" for "the cache is gone". On the server it resolves immediately, since there is no cache there.

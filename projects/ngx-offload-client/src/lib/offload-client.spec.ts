@@ -224,4 +224,52 @@ describe('OffloadClient', () => {
     expect(sent.type).toMatch(/^application\/x-www-form-urlencoded/);
     expect(await sent.text()).toBe('grant_type=refresh_token');
   });
+
+  describe('request()', () => {
+    it('resolves with the network response', async () => {
+      await expect(setup().request<{ ok: boolean }>({ url: '/items' })).resolves.toEqual({
+        ok: true,
+      });
+    });
+
+    it('rejects with an OffloadError', async () => {
+      fetchMock.mockResolvedValue(new Response('denied', { status: 403 }));
+
+      await expect(setup().request({ url: '/items' })).rejects.toMatchObject({
+        name: 'OffloadError',
+        status: 403,
+      });
+    });
+
+    it('rejects when the given signal aborts, and cancels the request', async () => {
+      const client = setup();
+      const controller = new AbortController();
+      let requestSignal: AbortSignal | undefined;
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+        requestSignal = init.signal!;
+        return new Promise(() => {});
+      });
+
+      const pending = client.request({ url: '/items' }, { signal: controller.signal });
+      controller.abort();
+
+      await expect(pending).rejects.toThrow(/aborted/);
+      expect(requestSignal?.aborted).toBe(true);
+    });
+
+    it('rejects immediately when the signal is already aborted', async () => {
+      const client = setup();
+
+      await expect(
+        client.request({ url: '/items' }, { signal: AbortSignal.abort() }),
+      ).rejects.toThrow(/aborted/);
+    });
+
+    it('rejects on the server instead of making a request', async () => {
+      const client = setup({ provide: PLATFORM_ID, useValue: 'server' });
+
+      await expect(client.request({ url: '/items' })).rejects.toThrow(/server/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

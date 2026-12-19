@@ -7,6 +7,7 @@ export type { CacheMode, HttpMethod, ResponseType } from './lib/core/protocol';
 export {
   OffloadClient,
   type OffloadRequest,
+  type OffloadRequestOptions,
   type OffloadResource,
   type OffloadResourceOptions,
   type OffloadSource,

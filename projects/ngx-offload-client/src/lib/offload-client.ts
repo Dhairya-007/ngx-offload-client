@@ -72,6 +72,11 @@ export interface OffloadRequest {
   retry?: OffloadRetry;
 }
 
+export interface OffloadRequestOptions {
+  /** Cancels the request. The promise rejects with an `OffloadError`. */
+  signal?: AbortSignal;
+}
+
 export interface OffloadResourceOptions {
   /** Injector whose `DestroyRef` cancels the resource. Needed outside an injection context. */
   injector?: Injector;
@@ -141,6 +146,59 @@ export class OffloadClient {
     const ref = new OffloadResourceRef<T>(start);
     destroyRef?.onDestroy(() => ref.destroy());
     return ref;
+  }
+
+  /**
+   * Runs `request` once and resolves with the response, for code that wants a promise instead of
+   * signals: a route guard, a resolver, a form submit.
+   *
+   * Caching works exactly as it does for `resource()`, but the promise settles only on the final
+   * result, so a cached copy is not delivered separately. Rejects with an `OffloadError`, and on
+   * the server, where no request is made at all.
+   */
+  request<T = unknown>(request: OffloadRequest, options: OffloadRequestOptions = {}): Promise<T> {
+    if (!this.isBrowser) {
+      return Promise.reject(
+        new OffloadError({ message: 'OffloadClient.request() is not available on the server' }),
+      );
+    }
+
+    return new Promise<T>((resolve, reject) => {
+      let cached: T | undefined;
+      let abort: (() => void) | null = null;
+
+      const settle = (finish: () => void) => {
+        options.signal?.removeEventListener('abort', onAbort);
+        abort = null;
+        finish();
+      };
+      function onAbort(this: void) {
+        abort?.();
+        settle(() => reject(new OffloadError({ message: 'The request was aborted' })));
+      }
+
+      abort = this.send(request, (event) => {
+        switch (event.type) {
+          case 'CACHE_HIT':
+            // Kept in case the network comes back unchanged and sends no payload of its own.
+            cached = event.payload as T;
+            break;
+          case 'CACHE_ONLY':
+          case 'FRESH_DATA':
+            settle(() => resolve(event.payload as T));
+            break;
+          case 'NOT_MODIFIED':
+            settle(() => resolve(cached as T));
+            break;
+          case 'ERROR':
+            settle(() => reject(new OffloadError(event.error)));
+            break;
+        }
+      });
+
+      if (options.signal?.aborted) onAbort();
+      else options.signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   /**
