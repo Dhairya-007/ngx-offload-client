@@ -1,6 +1,7 @@
 import { createEnvironmentInjector, EnvironmentInjector, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideOffloadClient } from './config';
+import { OffloadEvent } from './core/protocol';
 import { OffloadClient } from './offload-client';
 import { OffloadError } from './offload-error';
 
@@ -445,6 +446,26 @@ describe('OffloadClient', () => {
 
       await expect(pending).rejects.toThrow(/aborted/);
       expect(requestSignal?.aborted).toBe(true);
+    });
+
+    it('still honours an abort after a cached copy has arrived', async () => {
+      const client = setup();
+      const abort = vi.fn();
+      // The fallback transport has no cache, so stand in one that delivers a CACHE_HIT first.
+      (client as unknown as { transportInstance: unknown }).transportInstance = {
+        send: (_request: unknown, listener: (event: OffloadEvent) => void) => {
+          listener({ type: 'CACHE_HIT', payload: { ok: false }, storedAt: 1 });
+          return abort;
+        },
+        destroy: () => {},
+      };
+      const controller = new AbortController();
+
+      const pending = client.request({ url: '/items' }, { signal: controller.signal });
+      controller.abort();
+
+      await expect(pending).rejects.toThrow(/aborted/);
+      expect(abort).toHaveBeenCalled();
     });
 
     it('rejects immediately when the signal is already aborted', async () => {

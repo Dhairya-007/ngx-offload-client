@@ -226,7 +226,9 @@ export class OffloadClient {
       let cached: T | undefined;
 
       const abort = this.send(request, (event) => {
-        finished.abort();
+        // Only a terminal event ends the request. Closing on CACHE_HIT would remove the caller's
+        // abort listener while the network request was still running.
+        if (isTerminal(event)) finished.abort();
         switch (event.type) {
           case 'CACHE_HIT':
             // Kept in case the network comes back unchanged and sends no payload of its own.
