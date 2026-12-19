@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Reactive requests: `resource()` accepts `() => OffloadRequest` and re-fetches whenever a signal it reads changes, keeping the previous value until the new response arrives.
+- `params`: query strings with sorted keys (so equivalent parameters share a cache key), array values, `Date` values and dropped `null`/`undefined`.
+- `timeout`, per request or as a default, covering the response body as well as the response.
+- `retry`: extra attempts with exponential backoff, honouring `Retry-After`. Applied to idempotent methods by default; opt a `POST` in per request.
+- Request deduplication: identical concurrent reads share one network request, matched on method, URL, response type, credentials mode and headers.
+- `cacheMode`: `'default'`, `'reload'`, `'only-if-cached'` (status 504 on a miss) and `'no-store'`.
+- `OffloadClient.request()`: the same pipeline as a promise, with `AbortSignal` support.
+- `OffloadClient.prefetch()`: warms the cache without delivering anything and without throwing.
+- `OffloadClient.invalidate()`: drops one cached response, or every response under a URL prefix.
+- `retryOnReconnect` (default `true`): failed resources reload when the browser comes back online.
+- `HEAD` and `OPTIONS` methods; a body on `GET` or `HEAD` is now rejected with a message pointing at `params`.
+- `OffloadResource.updatedAt()` and `hasValue()`.
+
 ### Fixed
 
 - Overflow eviction could delete the cache entry it had just written, because `storedAt` is the request's start time and a slow response can be the oldest row in the index.
