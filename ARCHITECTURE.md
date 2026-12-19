@@ -185,7 +185,7 @@ In `OffloadResourceRef.reload()`:
 | `responseType` | defaults to `'json'` |
 | `ttl` | request value if not `undefined` (so `null` is a valid override) → config |
 
-If anything throws here or while posting (e.g. `DataCloneError` for a `FormData` body), `send()` catches it and delivers an `ERROR` event instead of throwing, so the resource ends in `status = 'error'`.
+If anything throws here or while posting (e.g. `DataCloneError` for a body holding a function), `send()` catches it and delivers an `ERROR` event instead of throwing, so the resource ends in `status = 'error'`.
 
 ### 4.5 Transport selection (first use only)
 
@@ -364,7 +364,7 @@ OffloadClient.clearCache()
 
 ## 6. The message protocol
 
-Defined in [core/protocol.ts](projects/ngx-offload-client/src/lib/core/protocol.ts). Everything must survive `structuredClone` (no functions, no class instances like `Error` or `FormData`).
+Defined in [core/protocol.ts](projects/ngx-offload-client/src/lib/core/protocol.ts). Everything must survive `structuredClone` (no functions, no class instances like `Error`; `FormData`, `URLSearchParams`, `Blob` and typed arrays are fine).
 
 **Main → Worker (`MainToWorker`)**
 

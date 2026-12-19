@@ -120,6 +120,18 @@ function needsJsonEncoding(body: unknown): boolean {
     typeof body !== 'string' &&
     !(body instanceof Blob) &&
     !(body instanceof ArrayBuffer) &&
-    !ArrayBuffer.isView(body)
+    !ArrayBuffer.isView(body) &&
+    !isFormBody(body)
+  );
+}
+
+/**
+ * `FormData` and `URLSearchParams` are structured-cloneable, so they reach the worker intact and
+ * `fetch` encodes them itself, including the multipart boundary.
+ */
+function isFormBody(body: unknown): boolean {
+  return (
+    (typeof FormData !== 'undefined' && body instanceof FormData) ||
+    (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)
   );
 }

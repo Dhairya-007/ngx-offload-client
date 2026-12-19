@@ -23,8 +23,8 @@ export interface OffloadRequest {
   /** Merged over the configured default headers. */
   headers?: Record<string, string>;
   /**
-   * A string, Blob, ArrayBuffer or typed array is sent as-is; anything else is JSON-encoded inside
-   * the worker. Must be structured-cloneable (FormData is not).
+   * A string, Blob, ArrayBuffer, typed array, FormData or URLSearchParams is sent as-is; anything
+   * else is JSON-encoded inside the worker. Must be structured-cloneable.
    */
   body?: unknown;
   credentials?: RequestCredentials;

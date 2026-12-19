@@ -154,7 +154,7 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 | `url`          | (required)            | Absolute, or relative to `baseUrl`.                                                                                         |
 | `method`       | `'GET'`               | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.                                                                                  |
 | `headers`      | none                  | Merged over the configured headers.                                                                                         |
-| `body`         | none                  | A string, `Blob`, `ArrayBuffer` or typed array is sent as-is; anything else is sent as JSON. Must be structured-cloneable (`FormData` is not). |
+| `body`         | none                  | A string, `Blob`, `ArrayBuffer`, typed array, `FormData` or `URLSearchParams` is sent as-is; anything else is sent as JSON. Must be structured-cloneable. |
 | `credentials`  | from config           | Fetch `credentials` mode for this request.                                                                                  |
 | `responseType` | `'json'`              | `'json'` or `'text'`. An empty JSON body becomes `null`.                                                                    |
 | `cacheKey`     | `"GET <url>"` for GET | Other methods are cached only when a key is given. `false` disables caching.                                                |

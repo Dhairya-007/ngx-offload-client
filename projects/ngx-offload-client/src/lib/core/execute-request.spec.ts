@@ -175,4 +175,15 @@ describe('executeRequest', () => {
     await run(request({ method: 'POST', body: 'raw', headers: { 'x-a': '1' } }), null);
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: 'raw', headers: { 'x-a': '1' } });
   });
+
+  it('sends form bodies as-is and lets fetch pick the content type', async () => {
+    const params = new URLSearchParams({ grant_type: 'refresh_token' });
+    await run(request({ method: 'POST', body: params }), null);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ body: params, headers: {} });
+
+    const form = new FormData();
+    form.append('file', 'contents');
+    await run(request({ method: 'POST', body: form }), null);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: form, headers: {} });
+  });
 });
