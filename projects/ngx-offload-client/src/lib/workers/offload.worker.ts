@@ -6,6 +6,7 @@
 import { executeRequest, ResponseCache } from '../core/execute-request';
 import { dedupeKey, InflightRequests } from '../core/inflight';
 import {
+  InvalidateTarget,
   isTerminal,
   MainToWorker,
   OffloadEvent,
@@ -33,7 +34,10 @@ addEventListener('message', (event: MessageEvent<MainToWorker>) => {
       detachers.delete(message.id);
       break;
     case 'CLEAR':
-      void handleClear(message.id);
+      void handleCacheOp(message.id, (cache) => cache.clear());
+      break;
+    case 'INVALIDATE':
+      void handleCacheOp(message.id, (cache) => invalidate(cache, message));
       break;
   }
 });
@@ -58,9 +62,17 @@ function handleRequest(id: number, request: WorkerRequest): void {
   if (!finished) detachers.set(id, detach);
 }
 
-async function handleClear(id: number): Promise<void> {
+function invalidate(cache: ResponseCache, target: InvalidateTarget): Promise<void> {
+  return 'key' in target ? cache.delete(target.key) : cache.deletePrefix(target.prefix);
+}
+
+async function handleCacheOp(
+  id: number,
+  op: (cache: ResponseCache) => Promise<void>,
+): Promise<void> {
   try {
-    await (await cachePromise)?.clear();
+    const cache = await cachePromise;
+    if (cache) await op(cache);
     reply(id, { type: 'CLEARED' });
   } catch (err) {
     reply(id, {

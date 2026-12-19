@@ -19,6 +19,8 @@ export interface ResponseCache {
   get(key: string): Promise<CacheEntry | undefined>;
   put(entry: CacheEntry): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Deletes every entry whose key starts with `prefix`. */
+  deletePrefix(prefix: string): Promise<void>;
   clear(): Promise<void>;
 }
 

@@ -80,11 +80,15 @@ export interface SerializedError {
   body?: string;
 }
 
+/** Which cache entries an `INVALIDATE` removes: one exact key, or every key under a prefix. */
+export type InvalidateTarget = { key: string } | { prefix: string };
+
 export type MainToWorker =
   | { type: 'CONFIGURE'; dbName: string; maxEntries: number }
   | { type: 'REQUEST'; id: number; request: WorkerRequest }
   | { type: 'ABORT'; id: number }
-  | { type: 'CLEAR'; id: number };
+  | { type: 'CLEAR'; id: number }
+  | ({ type: 'INVALIDATE'; id: number } & InvalidateTarget);
 
 export type OffloadEvent =
   /** Cached data is available; a network request is still in flight. */

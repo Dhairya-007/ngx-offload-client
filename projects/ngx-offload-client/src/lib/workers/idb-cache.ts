@@ -73,6 +73,19 @@ export class IdbCache implements ResponseCache {
     return this.db.delete(STORE, key);
   }
 
+  async deletePrefix(prefix: string): Promise<void> {
+    // `\uffff` is above every character a key can continue with, so the range covers exactly the
+    // keys that start with `prefix`.
+    const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+    const tx = this.db.transaction(STORE, 'readwrite');
+    let cursor = await tx.store.openCursor(range);
+    while (cursor) {
+      await cursor.delete();
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+  }
+
   clear(): Promise<void> {
     this.clearedAt = Date.now();
     return this.db.clear(STORE);

@@ -248,6 +248,19 @@ controller.abort();
 
 Caching, retries and timeouts behave exactly as they do for `resource()`, but the promise settles once, on the final result — a cached copy is not delivered separately. It rejects with an `OffloadError`, including on the server, where no request is made.
 
+### `OffloadClient.invalidate(target)`
+
+Drops cached responses after a mutation, without throwing away the whole cache:
+
+```ts
+await this.client.request({ url: '/api/users/7', method: 'PATCH', body: changes });
+
+await this.client.invalidate({ url: '/api/users/7' }); // one entry
+await this.client.invalidate({ prefix: '/api/users' }); // the whole collection
+```
+
+Pass the same request shape you would give `resource()` and the matching cache key is worked out for you, `params` included. A `{ prefix }` is resolved against `baseUrl` like any request URL and matches every cached response underneath it, so `{ prefix: '/api/users' }` covers `/api/users`, `/api/users/7` and `/api/users?page=2`. Add `method` to target something other than `GET`. Invalidating a request that is not cached rejects, rather than quietly doing nothing.
+
 ### `OffloadClient.prefetch(request)`
 
 Warms the cache for something the user has not asked for yet:

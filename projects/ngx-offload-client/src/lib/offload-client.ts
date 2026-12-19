@@ -17,6 +17,7 @@ import {
   BODYLESS_METHODS,
   CacheMode,
   HttpMethod,
+  InvalidateTarget,
   IDEMPOTENT_METHODS,
   isTerminal,
   OffloadEvent,
@@ -70,6 +71,14 @@ export interface OffloadRequest {
    * configured default, including for methods that are not idempotent.
    */
   retry?: OffloadRetry;
+}
+
+/** Every cached response whose URL starts with `prefix`, for invalidating a whole collection. */
+export interface OffloadUrlPrefix {
+  /** URL prefix, resolved against `baseUrl` exactly like a request URL. */
+  prefix: string;
+  /** Method whose cache keys are matched. Defaults to `'GET'`. */
+  method?: HttpMethod;
 }
 
 export interface OffloadRequestOptions {
@@ -224,6 +233,21 @@ export class OffloadClient {
   }
 
   /**
+   * Removes cached responses, so the next request for them goes to the network. Use it after a
+   * mutation, where dropping the whole cache would be too much.
+   *
+   * Pass the same request shape you would pass to `resource()` to drop that one entry, or a
+   * `{ prefix }` to drop every cached response under a URL — `{ prefix: '/api/users' }` covers
+   * `/api/users`, `/api/users/7` and `/api/users?page=2`.
+   */
+  async invalidate(target: OffloadRequest | OffloadUrlPrefix): Promise<void> {
+    if (!this.isBrowser || this.destroyed) return;
+    // `async` so that an unresolvable target rejects the promise rather than throwing at the
+    // call site, where nobody is expecting it.
+    return this.transport.invalidate(this.resolveTarget(target));
+  }
+
+  /**
    * Deletes every cached response, e.g. on logout. Resolves once the cache is empty, and rejects
    * if it could not be emptied — including when the client has already been destroyed, since a
    * logout flow that treats a resolved promise as "the cache is gone" would be wrong.
@@ -234,6 +258,18 @@ export class OffloadClient {
     if (!this.isBrowser) return Promise.resolve();
     if (this.destroyed) return Promise.reject(new Error(DESTROYED_MESSAGE));
     return this.transport.clearCache();
+  }
+
+  private resolveTarget(target: OffloadRequest | OffloadUrlPrefix): InvalidateTarget {
+    if ('prefix' in target) {
+      const method = target.method ?? 'GET';
+      return { prefix: `${method} ${this.resolveUrl(target.prefix)}` };
+    }
+    const { cacheKey } = this.resolveRequest(target);
+    if (cacheKey === null) {
+      throw new Error('This request is not cached, so there is nothing to invalidate.');
+    }
+    return { key: cacheKey };
   }
 
   private get transport(): Transport {

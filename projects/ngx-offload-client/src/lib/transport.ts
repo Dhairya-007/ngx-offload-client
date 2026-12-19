@@ -1,6 +1,7 @@
 import { executeRequest } from './core/execute-request';
 import {
   IDEMPOTENT_METHODS,
+  InvalidateTarget,
   isTerminal,
   MainToWorker,
   OffloadEvent,
@@ -16,6 +17,8 @@ const DESTROYED_MESSAGE = 'The offload transport was destroyed before the operat
 export interface Transport {
   /** Starts a request. Returns a function that aborts it. */
   send(request: WorkerRequest, listener: OffloadListener): () => void;
+  /** Removes one cache entry, or every entry under a key prefix. */
+  invalidate(target: InvalidateTarget): Promise<void>;
   clearCache(): Promise<void>;
   destroy(): void;
 }
@@ -98,15 +101,25 @@ class WorkerTransport implements Transport {
     };
   }
 
+  invalidate(target: InvalidateTarget): Promise<void> {
+    if (this.fallback) return this.fallback.invalidate(target);
+    return this.cacheOp((id) => ({ type: 'INVALIDATE', id, ...target }));
+  }
+
   clearCache(): Promise<void> {
     if (this.fallback) return this.fallback.clearCache();
+    return this.cacheOp((id) => ({ type: 'CLEAR', id }));
+  }
+
+  /** Sends a cache message and resolves when the worker reports back. */
+  private cacheOp(build: (id: number) => MainToWorker): Promise<void> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
         listener: (event) =>
           event.type === 'ERROR' ? reject(new Error(event.error.message)) : resolve(),
       });
-      this.post({ type: 'CLEAR', id });
+      this.post(build(id));
     });
   }
 
@@ -176,6 +189,9 @@ class MainThreadTransport implements Transport {
     );
     return () => controller.abort();
   }
+
+  // The fallback has no cache, so there is nothing to remove.
+  async invalidate(_target: InvalidateTarget): Promise<void> {}
 
   async clearCache(): Promise<void> {}
 

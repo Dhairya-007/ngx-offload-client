@@ -107,4 +107,16 @@ describe('WorkerTransport', () => {
 
     await vi.waitFor(() => expect(events).toEqual([{ type: 'FRESH_DATA', payload: [1] }]));
   });
+
+  it('posts an exact key and a prefix as INVALIDATE messages', () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+
+    void transport.invalidate({ key: 'GET https://api.test/items' });
+    void transport.invalidate({ prefix: 'GET https://api.test/' });
+
+    expect(FakeWorker.last.posted.slice(1)).toEqual([
+      { type: 'INVALIDATE', id: 1, key: 'GET https://api.test/items' },
+      { type: 'INVALIDATE', id: 2, prefix: 'GET https://api.test/' },
+    ]);
+  });
 });

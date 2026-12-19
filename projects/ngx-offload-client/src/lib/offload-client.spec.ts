@@ -225,6 +225,53 @@ describe('OffloadClient', () => {
     expect(await sent.text()).toBe('grant_type=refresh_token');
   });
 
+  describe('invalidate()', () => {
+    /**
+     * The main-thread fallback has no cache, so its `invalidate` is a no-op. Standing a stub in
+     * its place is the only way to see which target the client resolved.
+     */
+    function stubTransport(client: OffloadClient) {
+      const invalidate = vi.fn(async () => {});
+      (client as unknown as { transportInstance: unknown }).transportInstance = {
+        invalidate,
+        destroy: () => {},
+      };
+      return invalidate;
+    }
+
+    it('resolves a request to its cache key', async () => {
+      const client = setup(provideOffloadClient({ baseUrl: 'https://api.test' }));
+      const invalidate = stubTransport(client);
+
+      await client.invalidate({ url: '/items', params: { page: 2 } });
+
+      expect(invalidate).toHaveBeenCalledWith({ key: 'GET https://api.test/items?page=2' });
+    });
+
+    it('resolves a prefix against baseUrl', async () => {
+      const client = setup(provideOffloadClient({ baseUrl: 'https://api.test' }));
+      const invalidate = stubTransport(client);
+
+      await client.invalidate({ prefix: '/items' });
+
+      expect(invalidate).toHaveBeenCalledWith({ prefix: 'GET https://api.test/items' });
+    });
+
+    it('refuses a request that is not cached', async () => {
+      const client = setup();
+
+      await expect(client.invalidate({ url: '/items', cacheKey: false })).rejects.toThrow(
+        /not cached/,
+      );
+    });
+
+    it('does nothing on the server', async () => {
+      const client = setup({ provide: PLATFORM_ID, useValue: 'server' });
+
+      await expect(client.invalidate({ url: '/items' })).resolves.toBeUndefined();
+    });
+  });
+
   describe('prefetch()', () => {
     it('reports success and failure without throwing', async () => {
       const client = setup();
