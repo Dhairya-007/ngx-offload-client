@@ -111,7 +111,11 @@ export interface OffloadResource<T> {
   readonly error: Signal<OffloadError | undefined>;
   /** Where the current `value` came from. */
   readonly source: Signal<OffloadSource | undefined>;
+  /** When the current `value` was fetched, as epoch milliseconds. */
+  readonly updatedAt: Signal<number | undefined>;
   readonly isLoading: Signal<boolean>;
+  /** Whether `value()` holds data. Distinguishes "nothing yet" from a response of `undefined`. */
+  readonly hasValue: Signal<boolean>;
   /** Re-runs the request, cancelling one in flight. Keeps the current value until new data arrives. */
   reload(): void;
   /** Cancels any in-flight request and stops updates. */
@@ -375,12 +379,16 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
   private readonly _status = signal<OffloadStatus>('idle');
   private readonly _error = signal<OffloadError | undefined>(undefined);
   private readonly _source = signal<OffloadSource | undefined>(undefined);
+  private readonly _updatedAt = signal<number | undefined>(undefined);
+  private readonly _hasValue = signal(false);
 
   readonly value = this._value.asReadonly();
   readonly status = this._status.asReadonly();
   readonly error = this._error.asReadonly();
   readonly source = this._source.asReadonly();
+  readonly updatedAt = this._updatedAt.asReadonly();
   readonly isLoading = computed(() => this._status() === 'loading');
+  readonly hasValue = this._hasValue.asReadonly();
 
   /** Identifies the in-flight request; events from superseded requests are ignored. */
   private current: object | null = null;
@@ -422,24 +430,30 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
     this.abort = null;
   }
 
+  private deliver(value: T, source: OffloadSource, updatedAt: number): void {
+    this._value.set(value);
+    this._hasValue.set(true);
+    this._source.set(source);
+    this._updatedAt.set(updatedAt);
+  }
+
   private handle(event: OffloadEvent): void {
     switch (event.type) {
       case 'CACHE_HIT':
-        this._value.set(event.payload as T);
-        this._source.set('cache');
+        this.deliver(event.payload as T, 'cache', event.storedAt);
         break;
       case 'CACHE_ONLY':
-        this._value.set(event.payload as T);
-        this._source.set('cache');
+        this.deliver(event.payload as T, 'cache', event.storedAt);
         this._status.set('resolved');
         break;
       case 'FRESH_DATA':
-        this._value.set(event.payload as T);
-        this._source.set('network');
+        this.deliver(event.payload as T, 'network', Date.now());
         this._status.set('resolved');
         break;
       case 'NOT_MODIFIED':
+        // The cached value is confirmed current, so it counts as fetched now.
         this._source.set('network');
+        this._updatedAt.set(Date.now());
         this._status.set('resolved');
         break;
       case 'ERROR':

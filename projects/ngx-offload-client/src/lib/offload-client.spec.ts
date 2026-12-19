@@ -35,6 +35,19 @@ describe('OffloadClient', () => {
     expect(res.error()).toBeUndefined();
   });
 
+  it('reports when the value was fetched and whether there is one', async () => {
+    fetchMock.mockResolvedValue(new Response('null'));
+    const res = create(setup());
+    expect(res.hasValue()).toBe(false);
+    expect(res.updatedAt()).toBeUndefined();
+
+    await vi.waitFor(() => expect(res.status()).toBe('resolved'));
+
+    // A response of `null` is data, even though `value()` reads falsy.
+    expect(res.hasValue()).toBe(true);
+    expect(res.updatedAt()).toBeCloseTo(Date.now(), -3);
+  });
+
   it('resolves URLs against baseUrl and merges headers', async () => {
     const client = setup(
       provideOffloadClient({ baseUrl: 'https://api.test/v1/', headers: () => ({ a: '1' }) }),
