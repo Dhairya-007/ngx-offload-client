@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Overflow eviction could delete the cache entry it had just written, because `storedAt` is the request's start time and a slow response can be the oldest row in the index.
+- Expired cache entries were skipped but left in IndexedDB, occupying one of the `maxEntries` slots.
+- `FormData` and `URLSearchParams` bodies were `JSON.stringify`'d into `{}`; both are now sent as-is and typed by `fetch`.
+- A `clearCache()` promise never settled if the client was destroyed while it was in flight.
+- The client could start a new worker after its injector was destroyed, leaving one running with nothing to terminate it.
+- A worker reply that failed to deserialize (`messageerror`) left the resource loading forever; it now falls back to the main thread like any other dead worker.
+
 ## [1.0.0] - 2026-12-06
 
 First public release.
