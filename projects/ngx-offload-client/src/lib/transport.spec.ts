@@ -78,4 +78,14 @@ describe('WorkerTransport', () => {
 
     await expect(cleared).resolves.toBeUndefined();
   });
+
+  it('recovers on the main thread when a worker reply cannot be deserialized', async () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+    const events: OffloadEvent[] = [];
+    transport.send(request, (e) => events.push(e));
+
+    FakeWorker.last.dispatchEvent(new Event('messageerror'));
+
+    await vi.waitFor(() => expect(events).toEqual([{ type: 'FRESH_DATA', payload: [1] }]));
+  });
 });

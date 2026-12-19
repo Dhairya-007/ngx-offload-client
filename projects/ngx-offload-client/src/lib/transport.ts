@@ -71,6 +71,9 @@ class WorkerTransport implements Transport {
     });
     // A blocked worker (e.g. by CSP) reports here, not by throwing in the constructor.
     this.worker.addEventListener('error', () => this.switchToMainThread());
+    // A reply that fails to deserialize is lost, and with it the only event the resource was
+    // waiting for, so treat it like a dead worker and re-run everything on the main thread.
+    this.worker.addEventListener('messageerror', () => this.switchToMainThread());
     this.post({ type: 'CONFIGURE', dbName: options.dbName, maxEntries: options.maxEntries });
   }
 
