@@ -126,8 +126,10 @@ function needsJsonEncoding(body: unknown): boolean {
 }
 
 /**
- * `FormData` and `URLSearchParams` are structured-cloneable, so they reach the worker intact and
- * `fetch` encodes them itself, including the multipart boundary.
+ * Neither type can be posted to the worker, so the client encodes both into a `Blob` before a
+ * request gets here (see `core/body.ts`). This stays as a guard: a request assembled by hand would
+ * otherwise be run through `JSON.stringify`, and neither type has own enumerable properties, so
+ * the body would silently go out as `{}`.
  */
 function isFormBody(body: unknown): boolean {
   return (

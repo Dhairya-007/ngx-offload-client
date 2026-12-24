@@ -185,6 +185,8 @@ In `OffloadResourceRef.reload()`:
 | `responseType` | defaults to `'json'` |
 | `ttl` | request value if not `undefined` (so `null` is a valid override) → config |
 
+A `FormData` or `URLSearchParams` body is encoded into a `Blob` by [core/body.ts](projects/ngx-offload-client/src/lib/core/body.ts) before the request is posted, because neither type is structured-cloneable. The encoding follows the `multipart/form-data` serializer in the HTML standard, and the boundary is lowercase: `fetch` reads the `Content-Type` off `blob.type`, which the `Blob` constructor lowercases, so a boundary with capitals would not match the one written into the body.
+
 If anything throws here or while posting (e.g. `DataCloneError` for a body holding a function), `send()` catches it and delivers an `ERROR` event instead of throwing, so the resource ends in `status = 'error'`.
 
 ### 4.5 Transport selection (first use only)
@@ -364,7 +366,7 @@ OffloadClient.clearCache()
 
 ## 6. The message protocol
 
-Defined in [core/protocol.ts](projects/ngx-offload-client/src/lib/core/protocol.ts). Everything must survive `structuredClone` (no functions, no class instances like `Error`; `FormData`, `URLSearchParams`, `Blob` and typed arrays are fine).
+Defined in [core/protocol.ts](projects/ngx-offload-client/src/lib/core/protocol.ts). Everything must survive `structuredClone` (no functions, no class instances like `Error`, `FormData` or `URLSearchParams`; `Blob`, `ArrayBuffer` and typed arrays are fine).
 
 **Main → Worker (`MainToWorker`)**
 

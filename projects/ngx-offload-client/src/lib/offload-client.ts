@@ -12,6 +12,7 @@ import {
   signal,
 } from '@angular/core';
 import { OFFLOAD_CLIENT_CONFIG } from './config';
+import { encodeBody } from './core/body';
 import { HttpMethod, isTerminal, OffloadEvent, ResponseType, WorkerRequest } from './core/protocol';
 import { OffloadError } from './offload-error';
 import { createTransport, OffloadListener, Transport } from './transport';
@@ -23,8 +24,9 @@ export interface OffloadRequest {
   /** Merged over the configured default headers. */
   headers?: Record<string, string>;
   /**
-   * A string, Blob, ArrayBuffer, typed array, FormData or URLSearchParams is sent as-is; anything
-   * else is JSON-encoded inside the worker. Must be structured-cloneable.
+   * A string, Blob, ArrayBuffer or typed array is sent as-is; a FormData or URLSearchParams is
+   * encoded first, on the main thread, because neither can be posted to the worker; anything else
+   * is JSON-encoded inside the worker. Must be structured-cloneable, or one of those two.
    */
   body?: unknown;
   credentials?: RequestCredentials;
@@ -153,7 +155,8 @@ export class OffloadClient {
       url,
       method,
       headers: { ...defaultHeaders, ...request.headers },
-      body: request.body,
+      // FormData and URLSearchParams cannot be posted to the worker, so they are encoded here.
+      body: encodeBody(request.body),
       credentials: request.credentials ?? this.config.credentials,
       responseType: request.responseType ?? 'json',
       cacheKey,
