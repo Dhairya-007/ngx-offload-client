@@ -96,7 +96,9 @@ export class ProductComponent {
 }
 ```
 
-Every time `id` or `page` changes the request runs again, cancelling the one in flight. `value()` keeps the previous data until the new response arrives, so the template never flashes empty, and `isLoading()` is `true` in the meantime. A change that lands before the first render is picked up too.
+Every time `id` or `page` changes the request runs again, cancelling the one in flight. `value()` keeps the previous data until the new response arrives, so the template never flashes empty, and `isLoading()` is `true` in the meantime.
+
+A reactive request is read for the first time after Angular has set the component's inputs, not in the field initializer, so `input.required()` is safe to read in it. `isLoading()` is `true` from the start, and a change that lands before that first read is folded into it rather than causing a second request.
 
 ### Query parameters
 

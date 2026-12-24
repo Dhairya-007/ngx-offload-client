@@ -179,15 +179,21 @@ export class OffloadClient {
       ? (listener: OffloadListener) =>
           this.send(compute ? untracked(compute) : (request as OffloadRequest), listener)
       : null;
-    const ref: OffloadResourceRef<T> = new OffloadResourceRef<T>(start, () =>
-      this.live.delete(ref),
+    const ref: OffloadResourceRef<T> = new OffloadResourceRef<T>(
+      start,
+      () => this.live.delete(ref),
+      // A request factory usually reads component inputs, and a field initializer runs before
+      // Angular has set them, so reading an `input.required()` there throws NG0950. The effect
+      // below runs after they are set, and makes the first request from there.
+      compute !== null,
     );
     if (this.config.retryOnReconnect) this.live.add(ref);
 
     if (compute) {
       // `computed` returns the same object until a dependency changes, so comparing against the
-      // request the resource is running on also covers a change that arrived before the first run.
-      let running = untracked(compute);
+      // request the resource is running on covers both the first run and a later change. The
+      // first comparison is against `null`, which `compute()` never returns.
+      let running: OffloadRequest | null = null;
       effect(
         () => {
           const next = compute();
@@ -421,8 +427,13 @@ class OffloadResourceRef<T> implements OffloadResource<T> {
   constructor(
     private readonly start: ((listener: OffloadListener) => () => void) | null,
     private readonly onDestroyed?: () => void,
+    /** For a reactive resource, whose first request is made by its effect instead. */
+    deferStart = false,
   ) {
-    this.reload();
+    // The request is still coming, so report it as loading from the first read rather than
+    // leaving `isLoading()` false until the effect runs.
+    if (deferStart) this._status.set(start ? 'loading' : 'idle');
+    else this.reload();
   }
 
   reload(): void {

@@ -1,4 +1,12 @@
-import { createEnvironmentInjector, EnvironmentInjector, PLATFORM_ID, signal } from '@angular/core';
+import {
+  Component,
+  createEnvironmentInjector,
+  EnvironmentInjector,
+  inject,
+  input,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideOffloadClient } from './config';
 import { OffloadEvent } from './core/protocol';
@@ -302,16 +310,42 @@ describe('OffloadClient', () => {
       ]);
     });
 
-    it('picks up a change that lands before the first effect run', async () => {
+    it('makes its first request for the value it has when the effect first runs', async () => {
       const client = setup();
       const id = signal(1);
-      TestBed.runInInjectionContext(() => client.resource(() => ({ url: `/items/${id()}` })));
+      const res = TestBed.runInInjectionContext(() =>
+        client.resource(() => ({ url: `/items/${id()}` })),
+      );
+      // Nothing is sent from the field initializer, so the resource is loading but silent.
+      expect(res.isLoading()).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
 
       id.set(2);
       TestBed.tick();
 
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('http://localhost:3000/items/2');
+    });
+
+    // The README's example. Reading a required input from a field initializer throws NG0950, so
+    // the request must not be read until Angular has set the inputs.
+    it('works in a component whose factory reads a required input', async () => {
+      @Component({ template: '' })
+      class ProductComponent {
+        private readonly client = inject(OffloadClient);
+        readonly id = input.required<string>();
+        readonly product = this.client.resource<{ ok: boolean }>(() => ({
+          url: `/api/products/${this.id()}`,
+        }));
+      }
+      setup();
+
+      const fixture = TestBed.createComponent(ProductComponent);
+      fixture.componentRef.setInput('id', '7');
+      fixture.detectChanges();
+
+      await vi.waitFor(() => expect(fixture.componentInstance.product.status()).toBe('resolved'));
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('http://localhost:3000/api/products/7');
     });
 
     it('does not fetch again when nothing it reads changed', async () => {
