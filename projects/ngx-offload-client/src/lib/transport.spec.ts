@@ -58,6 +58,25 @@ describe('WorkerTransport', () => {
     await expect(transport.clearCache()).resolves.toBeUndefined();
   });
 
+  it('does not repeat a pending POST on the main thread when the worker dies', async () => {
+    const transport = createTransport({ dbName: 'db', maxEntries: 0 });
+    const read: OffloadEvent[] = [];
+    const write: OffloadEvent[] = [];
+    transport.send(request, (e) => read.push(e));
+    transport.send({ ...request, method: 'POST', body: '{}', cacheKey: null }, (e) =>
+      write.push(e),
+    );
+
+    FakeWorker.last.dispatchEvent(new Event('error'));
+
+    await vi.waitFor(() => expect(read).toEqual([{ type: 'FRESH_DATA', payload: [1] }]));
+    expect(write).toEqual([
+      { type: 'ERROR', error: { message: expect.stringContaining('may already have been sent') } },
+    ]);
+    // Only the GET went out again.
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a pending clearCache() when the transport is destroyed', async () => {
     const transport = createTransport({ dbName: 'db', maxEntries: 0 });
     const cleared = transport.clearCache();

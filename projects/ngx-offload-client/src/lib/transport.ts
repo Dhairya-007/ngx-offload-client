@@ -1,5 +1,6 @@
 import { executeRequest } from './core/execute-request';
 import {
+  IDEMPOTENT_METHODS,
   isTerminal,
   MainToWorker,
   OffloadEvent,
@@ -123,7 +124,10 @@ class WorkerTransport implements Transport {
     URL.revokeObjectURL(this.scriptUrl);
   }
 
-  /** Runs pending and future requests on the main thread, without caching. */
+  /**
+   * Runs future requests on the main thread, without caching, and re-sends the pending ones that
+   * can be repeated safely.
+   */
   private switchToMainThread(): void {
     if (this.fallback) return;
     this.worker.terminate();
@@ -133,6 +137,20 @@ class WorkerTransport implements Transport {
       if (!entry.request) {
         this.pending.delete(id);
         entry.listener({ type: 'CLEARED' });
+        continue;
+      }
+      if (!IDEMPOTENT_METHODS.includes(entry.request.method)) {
+        // Nothing here says whether the worker got as far as sending it, so repeating a POST or
+        // PATCH could place a second order. Report it and let the caller decide.
+        this.pending.delete(id);
+        entry.listener({
+          type: 'ERROR',
+          error: {
+            message:
+              `The offload worker stopped while a ${entry.request.method} request was in flight. ` +
+              'It may already have been sent, so it was not repeated.',
+          },
+        });
         continue;
       }
       entry.abort = fallback.send(entry.request, (event) => {
