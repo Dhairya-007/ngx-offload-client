@@ -354,7 +354,8 @@ Even if one slipped through, the stale token check in OffloadResourceRef drops i
 
 ```
 OffloadClient.clearCache()
-  ├─ server → resolves immediately
+  ├─ server → resolves immediately (there is no cache there)
+  ├─ client already destroyed → rejects (nothing was cleared, so it must not look like success)
   └─ browser → transport.clearCache()
         WorkerTransport: id, listener → post CLEAR{id}
            worker: (await cachePromise)?.clear() → reply CLEARED (or ERROR)

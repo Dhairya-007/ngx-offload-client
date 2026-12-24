@@ -129,6 +129,13 @@ describe('OffloadClient', () => {
     expect(res.status()).toBe('error');
   });
 
+  it('rejects clearCache() after the injector is destroyed instead of claiming success', async () => {
+    const client = setup();
+    TestBed.resetTestingModule();
+
+    await expect(client.clearCache()).rejects.toThrow(/destroyed/);
+  });
+
   it('encodes a FormData body into a cloneable Blob before posting it', async () => {
     const body = new FormData();
     body.append('name', 'ada');
@@ -160,6 +167,5 @@ describe('OffloadClient', () => {
     const sent = fetchMock.mock.calls[0][1].body as Blob;
     expect(sent.type).toMatch(/^application\/x-www-form-urlencoded/);
     expect(await sent.text()).toBe('grant_type=refresh_token');
-    await expect(client.clearCache()).resolves.toBeUndefined();
   });
 });

@@ -17,6 +17,8 @@ import { HttpMethod, isTerminal, OffloadEvent, ResponseType, WorkerRequest } fro
 import { OffloadError } from './offload-error';
 import { createTransport, OffloadListener, Transport } from './transport';
 
+const DESTROYED_MESSAGE = 'OffloadClient has been destroyed';
+
 export interface OffloadRequest {
   /** Absolute, or relative to `baseUrl` / the document base URI. */
   url: string;
@@ -112,9 +114,17 @@ export class OffloadClient {
     return ref;
   }
 
-  /** Deletes every cached response, e.g. on logout. */
+  /**
+   * Deletes every cached response, e.g. on logout. Resolves once the cache is empty, and rejects
+   * if it could not be emptied — including when the client has already been destroyed, since a
+   * logout flow that treats a resolved promise as "the cache is gone" would be wrong.
+   *
+   * On the server it resolves immediately: there is no cache there to clear.
+   */
   clearCache(): Promise<void> {
-    return this.isBrowser && !this.destroyed ? this.transport.clearCache() : Promise.resolve();
+    if (!this.isBrowser) return Promise.resolve();
+    if (this.destroyed) return Promise.reject(new Error(DESTROYED_MESSAGE));
+    return this.transport.clearCache();
   }
 
   private get transport(): Transport {
@@ -128,7 +138,7 @@ export class OffloadClient {
     if (this.destroyed) {
       // Only reachable from a `manualCleanup` resource that outlived the injector: starting a
       // worker here would leave one running with nothing left to terminate it.
-      listener({ type: 'ERROR', error: { message: 'OffloadClient has been destroyed' } });
+      listener({ type: 'ERROR', error: { message: DESTROYED_MESSAGE } });
       return () => {};
     }
     try {

@@ -181,7 +181,7 @@ Register `provideOffloadClient()` in the application's root providers. `OffloadC
 
 ### `OffloadClient.clearCache()`
 
-Deletes every cached response. Returns a `Promise<void>`.
+Deletes every cached response. Returns a `Promise<void>` that resolves once the cache is empty and **rejects if it could not be emptied** — including when the client's injector has already been destroyed, so a logout flow never mistakes "nothing happened" for "the cache is gone". On the server it resolves immediately, since there is no cache there.
 
 ### `OffloadError`
 
