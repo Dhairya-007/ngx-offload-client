@@ -405,7 +405,8 @@ describe('executeRequest', () => {
       );
 
       expect(events.map((e) => e.type)).toEqual(['ERROR']);
-      expect(cache.entries.has('k')).toBe(false);
+      // Still a miss for this reader, but another reader's ttl may still cover it.
+      expect(cache.entries.has('k')).toBe(true);
     });
   });
 });
