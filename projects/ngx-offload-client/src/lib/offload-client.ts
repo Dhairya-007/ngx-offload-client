@@ -25,6 +25,7 @@ import {
   isTerminal,
   OffloadEvent,
   ResponseType,
+  SAFE_METHODS,
   WorkerRequest,
 } from './core/protocol';
 import { OffloadError } from './offload-error';
@@ -131,13 +132,11 @@ export class OffloadClient {
   private transportInstance: Transport | null = null;
   private destroyed = false;
 
-  /** Resources watched for a reconnect. Structural, so it holds no reference to the generic. */
-  private readonly live = new Set<{ status: Signal<OffloadStatus>; reload(): void }>();
+  /** Resources watched for a reconnect. A closure, so it holds no reference to the generic. */
+  private readonly live = new Set<() => void>();
 
   private readonly retryFailed = () => {
-    for (const ref of this.live) {
-      if (ref.status() === 'error') ref.reload();
-    }
+    for (const retry of this.live) retry();
   };
 
   constructor() {
@@ -175,19 +174,35 @@ export class OffloadClient {
       injector = inject(Injector);
     }
 
+    // The method of the request last sent, which for a reactive request can change between runs.
+    let method: HttpMethod = 'GET';
     const start = this.isBrowser
-      ? (listener: OffloadListener) =>
-          this.send(compute ? untracked(compute) : (request as OffloadRequest), listener)
+      ? (listener: OffloadListener) => {
+          const next = compute ? untracked(compute) : (request as OffloadRequest);
+          method = next.method ?? 'GET';
+          return this.send(next, listener);
+        }
       : null;
     const ref: OffloadResourceRef<T> = new OffloadResourceRef<T>(
       start,
-      () => this.live.delete(ref),
+      () => this.live.delete(retryOnReconnect),
       // A request factory usually reads component inputs, and a field initializer runs before
       // Angular has set them, so reading an `input.required()` there throws NG0950. The effect
       // below runs after they are set, and makes the first request from there.
       compute !== null,
     );
-    if (this.config.retryOnReconnect) this.live.add(ref);
+    const retryOnReconnect = () => {
+      // Only a read: a POST or PATCH that may have reached the server before the connection
+      // dropped must not be sent a second time behind the caller's back.
+      if (!SAFE_METHODS.includes(method)) return;
+      // Only a failure the connection could explain. An HTTP status means the server answered —
+      // a 401 or a 404 will answer the same way again, and reloading every one of them on every
+      // reconnect is a burst of requests that cannot succeed.
+      const error = ref.error();
+      if (ref.status() !== 'error' || error === undefined || error.status !== undefined) return;
+      ref.reload();
+    };
+    if (this.config.retryOnReconnect) this.live.add(retryOnReconnect);
 
     if (compute) {
       // `computed` returns the same object until a dependency changes, so comparing against the

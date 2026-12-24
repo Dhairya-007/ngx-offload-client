@@ -248,9 +248,14 @@ describe('OffloadClient', () => {
   });
 
   describe('reconnecting', () => {
+    /** Off by default, so every test here asks for it. */
+    function setupWithRetry(...providers: unknown[]) {
+      return setup(provideOffloadClient({ retryOnReconnect: true }), ...providers);
+    }
+
     it('reloads a failed resource when the browser comes back online', async () => {
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-      const res = create(setup());
+      const res = create(setupWithRetry());
       await vi.waitFor(() => expect(res.status()).toBe('error'));
 
       fetchMock.mockResolvedValue(new Response('{"ok":true}'));
@@ -259,8 +264,52 @@ describe('OffloadClient', () => {
       await vi.waitFor(() => expect(res.status()).toBe('resolved'));
     });
 
+    it('leaves an HTTP failure alone: the server answered, and will answer the same', async () => {
+      fetchMock.mockResolvedValue(new Response('denied', { status: 401 }));
+      const res = create(setupWithRetry());
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(res.error()?.status).toBe(401);
+    });
+
+    it('never re-sends a POST that may already have reached the server', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const client = setupWithRetry();
+      const res = TestBed.runInInjectionContext(() =>
+        client.resource({ url: '/orders', method: 'POST', body: { id: 1 } }),
+      );
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes by the method of the request a reactive resource last sent', async () => {
+      const method = signal<'GET' | 'POST'>('POST');
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const client = setupWithRetry();
+      const res = TestBed.runInInjectionContext(() =>
+        client.resource(() => ({ url: '/items', method: method() })),
+      );
+      TestBed.tick();
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      method.set('GET');
+      TestBed.tick();
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(res.status()).toBe('error'));
+
+      window.dispatchEvent(new Event('online'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
     it('leaves resources that did not fail alone', async () => {
-      const res = create(setup());
+      const res = create(setupWithRetry());
       await vi.waitFor(() => expect(res.status()).toBe('resolved'));
 
       window.dispatchEvent(new Event('online'));
