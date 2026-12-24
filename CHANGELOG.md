@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `OffloadClient.request()`: the same pipeline as a promise, with `AbortSignal` support.
 - `OffloadClient.prefetch()`: warms the cache without delivering anything and without throwing.
 - `OffloadClient.invalidate()`: drops one cached response, or every response under a URL prefix.
-- `retryOnReconnect` (default `true`): failed resources reload when the browser comes back online.
+- `retryOnReconnect` (default `false`): when enabled, a read that failed with no HTTP response reloads itself once the browser is back online.
 - `HEAD` and `OPTIONS` methods; a body on `GET` or `HEAD` is now rejected with a message pointing at `params`.
 - `OffloadResource.updatedAt()` and `hasValue()`.
 

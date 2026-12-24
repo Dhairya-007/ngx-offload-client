@@ -317,9 +317,9 @@ describe('OffloadClient', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('can be turned off', async () => {
+    it('is off unless it is asked for', async () => {
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-      const res = create(setup(provideOffloadClient({ retryOnReconnect: false })));
+      const res = create(setup());
       await vi.waitFor(() => expect(res.status()).toBe('error'));
 
       window.dispatchEvent(new Event('online'));
@@ -329,7 +329,7 @@ describe('OffloadClient', () => {
 
     it('stops watching a destroyed resource', async () => {
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-      const client = setup();
+      const client = setupWithRetry();
       const res = client.resource({ url: '/items' }, { manualCleanup: true });
       await vi.waitFor(() => expect(res.status()).toBe('error'));
 

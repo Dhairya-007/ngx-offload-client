@@ -28,8 +28,9 @@ export interface OffloadClientConfig {
    */
   retry?: OffloadRetry;
   /**
-   * Reload resources that failed as soon as the browser reports it is back online. Defaults to
-   * `true`; set it to `false` to leave a failed resource alone until something calls `reload()`.
+   * Reload resources that failed as soon as the browser reports it is back online. Only a read
+   * (`GET`, `HEAD`, `OPTIONS`) that failed without an HTTP response is reloaded. Defaults to
+   * `false`, so 1.0's behaviour is unchanged until it is asked for.
    */
   retryOnReconnect?: boolean;
 }
@@ -45,7 +46,7 @@ const DEFAULT_CONFIG: ResolvedOffloadClientConfig = {
   ttl: null,
   timeout: null,
   retry: 0,
-  retryOnReconnect: true,
+  retryOnReconnect: false,
 };
 
 export const OFFLOAD_CLIENT_CONFIG = new InjectionToken<ResolvedOffloadClientConfig>(
