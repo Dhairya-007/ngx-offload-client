@@ -37,11 +37,11 @@ export async function executeRequest(
   let cachedText: string | undefined;
   if (cache && cacheKey !== null) {
     const entry = await cache.get(cacheKey).catch(() => undefined);
-    if (entry && isExpired(entry, request.ttl)) {
-      // Expired entries are never read again, so drop them instead of letting them occupy a slot
-      // until overflow eviction gets to them.
-      await cache.delete(cacheKey).catch(() => undefined);
-    } else if (entry) {
+    // An expired entry is skipped but left in place: `ttl` is per request, so "expired" is only
+    // true for this reader, and a screen with a short ttl must not delete what a screen with a
+    // longer one would still show offline. It costs nothing either way — the request below
+    // overwrites it under the same key, and if that request fails, keeping it is the point.
+    if (entry && !isExpired(entry, request.ttl)) {
       try {
         const payload = parseBody(entry.text, request.responseType);
         cachedText = entry.text;

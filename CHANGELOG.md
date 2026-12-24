@@ -9,9 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Overflow eviction could delete the cache entry it had just written, because `storedAt` is the request's start time and a slow response can be the oldest row in the index.
-- Expired cache entries were skipped but left in IndexedDB, occupying one of the `maxEntries` slots.
-- `FormData` and `URLSearchParams` bodies were `JSON.stringify`'d into `{}`; both are now sent as-is and typed by `fetch`.
-- A `clearCache()` promise never settled if the client was destroyed while it was in flight.
+- `FormData` and `URLSearchParams` bodies were `JSON.stringify`'d into `{}`. Neither type can be posted to a worker, so both are now encoded on the main thread into the `multipart/form-data` or `application/x-www-form-urlencoded` body `fetch` would have sent, boundary included.
+- A `clearCache()` promise never settled if the client was destroyed while it was in flight, and resolved — reporting success for a cache it had not touched — if the client was already destroyed. It now rejects in both cases.
+- A worker that died with requests in flight had every one of them re-sent on the main thread, including a `POST` or `PATCH` the worker may already have sent. Only idempotent methods are repeated now; the rest fail with an error that says so.
 - The client could start a new worker after its injector was destroyed, leaving one running with nothing to terminate it.
 - A worker reply that failed to deserialize (`messageerror`) left the resource loading forever; it now falls back to the main thread like any other dead worker.
 

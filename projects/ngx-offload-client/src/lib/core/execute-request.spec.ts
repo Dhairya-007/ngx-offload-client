@@ -73,13 +73,26 @@ describe('executeRequest', () => {
     expect(events[0]).toEqual({ type: 'CACHE_HIT', payload: 0, storedAt: 5 });
   });
 
-  it('skips expired cache entries and deletes them', async () => {
+  it('skips an expired cache entry without deleting it', async () => {
     const cache = new MemoryCache();
     cache.entries.set('k', { key: 'k', text: '[1]', storedAt: Date.now() - 10_000 });
 
     const events = await run(request({ cacheKey: 'k', ttl: 1_000 }), cache);
     expect(events.map((e) => e.type)).toEqual(['FRESH_DATA']);
-    expect(cache.delete).toHaveBeenCalledWith('k');
+    // `ttl` is per request, so another reader with a longer one may still want this entry.
+    expect(cache.delete).not.toHaveBeenCalled();
+  });
+
+  it('leaves an entry a short-ttl reader skipped readable by a long-ttl one', async () => {
+    const cache = new MemoryCache();
+    cache.entries.set('k', { key: 'k', text: '[1]', storedAt: Date.now() - 10_000 });
+    fetchMock.mockRejectedValue(new Error('offline'));
+
+    const short = await run(request({ cacheKey: 'k', ttl: 1_000 }), cache);
+    const long = await run(request({ cacheKey: 'k', ttl: 60_000 }), cache);
+
+    expect(short.map((e) => e.type)).toEqual(['ERROR']);
+    expect(long.map((e) => e.type)).toEqual(['CACHE_HIT', 'ERROR']);
   });
 
   it('keeps an entry that is exactly at the ttl boundary', async () => {

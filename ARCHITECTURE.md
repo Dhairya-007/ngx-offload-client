@@ -267,7 +267,7 @@ Worker and Blob exist?
 Details worth knowing:
 
 - **Raw text is cached, not parsed objects.** This makes "did anything change?" a cheap string comparison (`text === cachedText`) and avoids posting a duplicate payload across threads when nothing changed. The entry is parsed on read.
-- **Expired entries are skipped, not deleted.** They're overwritten after the next successful fetch.
+- **Expired entries are skipped, not deleted.** `ttl` is per request, so "expired" is only true for the reader that asked; deleting would let a short-ttl screen take away what a long-ttl screen still shows offline. The entry is overwritten under the same key after the next successful fetch anyway.
 - **Corrupt entries** (unparseable) are deleted, and the request falls through to the network.
 - **Cache write happens after delivery**, so a slow or failing IndexedDB never delays or breaks the response. Errors from `get`/`put`/`delete` are all swallowed.
 - **HTTP errors and network errors never write to the cache**, so a good cached entry is never replaced by an error.
