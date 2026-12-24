@@ -4,9 +4,10 @@
  * into offload-worker.source.ts, which the library starts from a Blob URL.
  */
 import { executeRequest, ResponseCache } from '../core/execute-request';
-import { dedupeKey, InflightRequests } from '../core/inflight';
+import { InflightRequests } from '../core/inflight';
 import {
   errorMessage,
+  invalidationCovers,
   isTerminal,
   MainToWorker,
   OffloadEvent,
@@ -34,9 +35,13 @@ addEventListener('message', (event: MessageEvent<MainToWorker>) => {
       detachers.delete(message.id);
       break;
     case 'CLEAR':
+      // Unshared first, and synchronously, so nothing can join an older request in the gap
+      // before the cache has actually been emptied.
+      inflight.unshare(() => true);
       void handleCacheOp(message.id, (cache) => cache.clear());
       break;
     case 'INVALIDATE':
+      inflight.unshare((cacheKey) => invalidationCovers(message, cacheKey));
       void handleCacheOp(message.id, (cache) => cache.invalidate(message));
       break;
   }
@@ -45,7 +50,7 @@ addEventListener('message', (event: MessageEvent<MainToWorker>) => {
 function handleRequest(id: number, request: WorkerRequest): void {
   let finished = false;
   const detach = inflight.join(
-    dedupeKey(request),
+    request,
     async (signal, emit) => {
       const cache = await cachePromise;
       await executeRequest(request, cache, signal, emit);

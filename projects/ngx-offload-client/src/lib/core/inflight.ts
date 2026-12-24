@@ -5,6 +5,8 @@ export type Emit = (event: OffloadEvent) => void;
 interface Group {
   readonly controller: AbortController;
   readonly listeners: Set<Emit>;
+  /** The cache entry this request writes, so an invalidation can stop it being shared. */
+  readonly cacheKey: string | null;
   /** Set until the first listener has joined, so a synchronous event is never lost. */
   start?: () => Promise<void>;
   /** The non-terminal event already delivered, replayed to whoever joins afterwards. */
@@ -24,15 +26,18 @@ export class InflightRequests {
   }
 
   /**
-   * Attaches `emit` to the request for `key`, starting it if nothing is running yet. A `null` key
-   * is never shared. Returns a function that detaches `emit` again.
+   * Attaches `emit` to the in-flight copy of `request`, starting it if nothing is running yet. A
+   * request that cannot be shared is always run on its own. Returns a function that detaches
+   * `emit` again.
    */
   join(
-    key: string | null,
+    request: WorkerRequest,
     run: (signal: AbortSignal, emit: Emit) => Promise<void>,
     emit: Emit,
   ): () => void {
-    const group = (key === null ? undefined : this.groups.get(key)) ?? this.create(key, run);
+    const key = dedupeKey(request);
+    const group =
+      (key === null ? undefined : this.groups.get(key)) ?? this.create(key, request.cacheKey, run);
     group.listeners.add(emit);
     // Without this, a listener joining after the cached copy went out would see only the
     // terminal NOT_MODIFIED, which carries no payload, and end up resolved with no value.
@@ -53,12 +58,28 @@ export class InflightRequests {
     };
   }
 
+  /**
+   * Stops sharing every in-flight request whose cached response `covers` matches, so that the
+   * next request for it starts from scratch.
+   *
+   * The requests themselves keep running: their listeners asked before the cache was emptied and
+   * are owed an answer. What stops is anyone else joining them — without this, a request made
+   * after a logout or an invalidation could attach to one that started before it and be handed
+   * the data that was just thrown away, including the previous user's.
+   */
+  unshare(covers: (cacheKey: string | null) => boolean): void {
+    for (const [key, group] of this.groups) {
+      if (covers(group.cacheKey)) this.groups.delete(key);
+    }
+  }
+
   private create(
     key: string | null,
+    cacheKey: string | null,
     run: (signal: AbortSignal, emit: Emit) => Promise<void>,
   ): Group {
     const controller = new AbortController();
-    const group: Group = { controller, listeners: new Set<Emit>() };
+    const group: Group = { controller, cacheKey, listeners: new Set<Emit>() };
     if (key !== null) this.groups.set(key, group);
 
     const fanout: Emit = (event) => {

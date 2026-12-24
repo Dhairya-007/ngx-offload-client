@@ -1,6 +1,6 @@
 import { DBSchema, IDBPDatabase, openDB } from 'idb';
 import { CacheEntry, ResponseCache } from '../core/execute-request';
-import { InvalidateTarget } from '../core/protocol';
+import { invalidationCovers, InvalidateTarget } from '../core/protocol';
 
 /**
  * Bump when the stored shape changes. The upgrade wipes all stores, which is acceptable
@@ -123,7 +123,7 @@ export class IdbCache implements ResponseCache {
     const invalidatedAt = this.invalidatedKeys.get(entry.key);
     if (invalidatedAt !== undefined && entry.storedAt <= invalidatedAt) return true;
     for (const [prefix, at] of this.invalidatedPrefixes) {
-      if (entry.storedAt <= at && entry.key.startsWith(prefix)) return true;
+      if (entry.storedAt <= at && invalidationCovers({ prefix }, entry.key)) return true;
     }
     return false;
   }

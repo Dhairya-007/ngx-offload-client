@@ -83,6 +83,12 @@ export interface SerializedError {
 /** Which cache entries an `INVALIDATE` removes: one exact key, or every key under a prefix. */
 export type InvalidateTarget = { key: string } | { prefix: string };
 
+/** Whether invalidating `target` covers the entry stored under `cacheKey`. */
+export function invalidationCovers(target: InvalidateTarget, cacheKey: string | null): boolean {
+  if (cacheKey === null) return false;
+  return 'key' in target ? cacheKey === target.key : cacheKey.startsWith(target.prefix);
+}
+
 export type MainToWorker =
   | { type: 'CONFIGURE'; dbName: string; maxEntries: number }
   | { type: 'REQUEST'; id: number; request: WorkerRequest }

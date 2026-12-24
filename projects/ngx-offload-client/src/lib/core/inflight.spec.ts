@@ -59,6 +59,10 @@ describe('dedupeKey', () => {
 
 describe('InflightRequests', () => {
   const fresh: OffloadEvent = { type: 'FRESH_DATA', payload: [1] };
+  /** A shareable request that writes the cache entry `k`. */
+  const shared = request({ cacheKey: 'k' });
+  /** A request that is never shared, because it writes. */
+  const unshareable = request({ method: 'POST' });
 
   function collect() {
     const events: OffloadEvent[] = [];
@@ -76,8 +80,8 @@ describe('InflightRequests', () => {
     const first = collect();
     const second = collect();
 
-    inflight.join('k', run, first.emit);
-    inflight.join('k', run, second.emit);
+    inflight.join(shared, run, first.emit);
+    inflight.join(shared, run, second.emit);
     await vi.waitFor(() => expect(first.events).toHaveLength(2));
 
     expect(run).toHaveBeenCalledTimes(1);
@@ -95,12 +99,12 @@ describe('InflightRequests', () => {
     };
 
     const first = collect();
-    inflight.join('k', run, first.emit);
+    inflight.join(shared, run, first.emit);
     deliver!(cached);
 
     // Joins after the cache hit went out; the terminal NOT_MODIFIED carries no payload.
     const late = collect();
-    inflight.join('k', run, late.emit);
+    inflight.join(shared, run, late.emit);
     deliver!({ type: 'NOT_MODIFIED' });
 
     expect(late.events).toEqual([cached, { type: 'NOT_MODIFIED' }]);
@@ -115,8 +119,8 @@ describe('InflightRequests', () => {
     const first = collect();
     const second = collect();
 
-    inflight.join('k', run, first.emit);
-    inflight.join('k', run, second.emit);
+    inflight.join(shared, run, first.emit);
+    inflight.join(shared, run, second.emit);
     await vi.waitFor(() => expect(first.events).toHaveLength(1));
 
     expect(first.events).toEqual([{ type: 'ERROR', error: { message: 'IndexedDB exploded' } }]);
@@ -127,21 +131,21 @@ describe('InflightRequests', () => {
     const inflight = new InflightRequests();
     const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => emit(fresh));
 
-    inflight.join('k', run, collect().emit);
-    inflight.join('k', run, collect().emit);
+    inflight.join(shared, run, collect().emit);
+    inflight.join(shared, run, collect().emit);
 
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it('never shares a null key', async () => {
+  it('never shares a request that writes', async () => {
     const inflight = new InflightRequests();
     const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => {
       await Promise.resolve();
       emit(fresh);
     });
 
-    inflight.join(null, run, collect().emit);
-    inflight.join(null, run, collect().emit);
+    inflight.join(unshareable, run, collect().emit);
+    inflight.join(unshareable, run, collect().emit);
 
     expect(run).toHaveBeenCalledTimes(2);
     expect(inflight.size).toBe(0);
@@ -155,8 +159,8 @@ describe('InflightRequests', () => {
       await new Promise(() => {});
     };
 
-    const leaveFirst = inflight.join('k', run, collect().emit);
-    const leaveSecond = inflight.join('k', run, collect().emit);
+    const leaveFirst = inflight.join(shared, run, collect().emit);
+    const leaveSecond = inflight.join(shared, run, collect().emit);
 
     leaveFirst();
     expect(signal?.aborted).toBe(false);
@@ -165,6 +169,44 @@ describe('InflightRequests', () => {
     leaveSecond();
     expect(signal?.aborted).toBe(true);
     expect(inflight.size).toBe(0);
+  });
+
+  it('stops a later request from joining one that was unshared', async () => {
+    const inflight = new InflightRequests();
+    const previousUser: OffloadEvent = { type: 'CACHE_HIT', payload: ['secret'], storedAt: 1 };
+    let deliver: Emit | undefined;
+    const run = vi.fn(async (_signal: AbortSignal, emit: Emit) => {
+      deliver = emit;
+      await new Promise(() => {});
+    });
+
+    const before = collect();
+    inflight.join(shared, run, before.emit);
+    deliver!(previousUser);
+
+    // What `clearCache()` does on logout, while that request is still in flight.
+    inflight.unshare(() => true);
+    const after = collect();
+    inflight.join(shared, run, after.emit);
+
+    // A second request was started rather than the first one being joined, so nothing the first
+    // one fetched reaches the second.
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(after.events).toEqual([]);
+    // The request that was already running is left alone, for the listener that asked for it.
+    expect(before.events).toEqual([previousUser]);
+  });
+
+  it('unshares only the requests the invalidation covers', () => {
+    const inflight = new InflightRequests();
+    const run = async () => void (await new Promise(() => {}));
+    inflight.join(request({ cacheKey: 'GET /api/users/7' }), run, collect().emit);
+    inflight.join(request({ cacheKey: 'GET /api/orders' }), run, collect().emit);
+    expect(inflight.size).toBe(2);
+
+    inflight.unshare((cacheKey) => cacheKey === 'GET /api/users/7');
+
+    expect(inflight.size).toBe(1);
   });
 
   it('stops delivering to a listener that has left', async () => {
@@ -177,8 +219,8 @@ describe('InflightRequests', () => {
     const staying = collect();
     const leaving = collect();
 
-    inflight.join('k', run, staying.emit);
-    inflight.join('k', run, leaving.emit)();
+    inflight.join(shared, run, staying.emit);
+    inflight.join(shared, run, leaving.emit)();
 
     deliver!(fresh);
     expect(staying.events).toEqual([fresh]);
