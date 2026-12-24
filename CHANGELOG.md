@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The client could start a new worker after its injector was destroyed, leaving one running with nothing to terminate it.
 - A worker reply that failed to deserialize (`messageerror`) left the resource loading forever; it now falls back to the main thread like any other dead worker.
 - `clearCache()` and `invalidate()` reported success when the worker died before running them, although the entries were still in IndexedDB and would be served again.
+- A response fetched before an `invalidate()` could be written back to IndexedDB after it, putting the stale entry straight back. `invalidate()` now records when each key and prefix was dropped, the way `clearCache()` already did for the whole cache.
 - `invalidate()` resolved without doing anything once the client's injector was destroyed, so code that invalidates after a mutation was told stale data was gone while it was still in IndexedDB. It rejects now, like `clearCache()`.
 
 ## [1.0.0] - 2026-12-06

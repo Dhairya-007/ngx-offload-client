@@ -51,6 +51,7 @@ function fakeDb(entries: CacheEntry[] = []) {
     rows,
     db: {
       clear: vi.fn(async () => rows.clear()),
+      delete: vi.fn(async (_store: string, key: string) => void rows.delete(key)),
       transaction: vi.fn(() => ({ store, done: Promise.resolve() })),
     },
     store,
@@ -109,17 +110,60 @@ describe('IdbCache', () => {
     ]);
     const cache = new IdbCache(db as never, 0);
 
-    await cache.deletePrefix('GET /api/users');
+    await cache.invalidate({ prefix: 'GET /api/users' });
 
     // `userstats` also starts with the prefix: a prefix is a string prefix, not a path segment.
     expect([...rows.keys()]).toEqual(['GET /api/orders']);
+  });
+
+  it('ignores a response fetched before the entry it writes was invalidated', async () => {
+    const { db, store } = fakeDb();
+    const cache = new IdbCache(db as never, 0);
+
+    const startedBeforeInvalidate = Date.now() - 1;
+    await cache.invalidate({ key: 'GET /api/users/7' });
+    await cache.put({ key: 'GET /api/users/7', text: 'stale', storedAt: startedBeforeInvalidate });
+    expect(store.put).not.toHaveBeenCalled();
+
+    // An unrelated key, and a later request for the same one, are untouched.
+    await cache.put({ key: 'GET /api/orders', text: 'other', storedAt: startedBeforeInvalidate });
+    await cache.put({ key: 'GET /api/users/7', text: 'fresh', storedAt: Date.now() + 1 });
+    expect(store.put).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a response fetched before its prefix was invalidated', async () => {
+    const { db, store } = fakeDb();
+    const cache = new IdbCache(db as never, 0);
+
+    const startedBeforeInvalidate = Date.now() - 1;
+    await cache.invalidate({ prefix: 'GET /api/users' });
+    await cache.put({
+      key: 'GET /api/users?page=2',
+      text: 'stale',
+      storedAt: startedBeforeInvalidate,
+    });
+    expect(store.put).not.toHaveBeenCalled();
+
+    await cache.put({ key: 'GET /api/orders', text: 'other', storedAt: startedBeforeInvalidate });
+    expect(store.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets invalidated targets once the whole cache is cleared', async () => {
+    const { db, store } = fakeDb();
+    const cache = new IdbCache(db as never, 0);
+
+    await cache.invalidate({ key: 'k' });
+    await cache.clear();
+    await cache.put({ key: 'k', text: 'after the clear', storedAt: Date.now() + 1 });
+
+    expect(store.put).toHaveBeenCalledTimes(1);
   });
 
   it('leaves everything alone when no key matches', async () => {
     const { db, rows } = fakeDb([entry('GET /api/orders', 10)]);
     const cache = new IdbCache(db as never, 0);
 
-    await cache.deletePrefix('GET /api/users');
+    await cache.invalidate({ prefix: 'GET /api/users' });
 
     expect([...rows.keys()]).toEqual(['GET /api/orders']);
   });

@@ -1,6 +1,7 @@
 import {
   CacheMode,
   errorMessage,
+  InvalidateTarget,
   OffloadEvent,
   ResponseType,
   RetryPolicy,
@@ -19,9 +20,13 @@ export interface CacheEntry {
 export interface ResponseCache {
   get(key: string): Promise<CacheEntry | undefined>;
   put(entry: CacheEntry): Promise<void>;
+  /** Removes one entry, for an entry this code wrote and can no longer read. */
   delete(key: string): Promise<void>;
-  /** Deletes every entry whose key starts with `prefix`. */
-  deletePrefix(prefix: string): Promise<void>;
+  /**
+   * Removes what the application asked to be removed, and remembers when, so that a response
+   * fetched before the call cannot be written back afterwards.
+   */
+  invalidate(target: InvalidateTarget): Promise<void>;
   clear(): Promise<void>;
 }
 

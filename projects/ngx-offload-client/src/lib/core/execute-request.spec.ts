@@ -1,14 +1,16 @@
 import { CacheEntry, executeRequest, ResponseCache } from './execute-request';
-import { OffloadEvent, WorkerRequest } from './protocol';
+import { InvalidateTarget, OffloadEvent, WorkerRequest } from './protocol';
 
 class MemoryCache implements ResponseCache {
   readonly entries = new Map<string, CacheEntry>();
   get = vi.fn(async (key: string) => this.entries.get(key));
   put = vi.fn(async (entry: CacheEntry) => void this.entries.set(entry.key, entry));
   delete = vi.fn(async (key: string) => void this.entries.delete(key));
-  deletePrefix = vi.fn(async (prefix: string) => {
-    for (const key of this.entries.keys()) {
-      if (key.startsWith(prefix)) this.entries.delete(key);
+  invalidate = vi.fn(async (target: InvalidateTarget) => {
+    for (const key of [...this.entries.keys()]) {
+      if ('key' in target ? key === target.key : key.startsWith(target.prefix)) {
+        this.entries.delete(key);
+      }
     }
   });
   clear = vi.fn(async () => this.entries.clear());

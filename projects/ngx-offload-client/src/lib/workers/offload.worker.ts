@@ -7,7 +7,6 @@ import { executeRequest, ResponseCache } from '../core/execute-request';
 import { dedupeKey, InflightRequests } from '../core/inflight';
 import {
   errorMessage,
-  InvalidateTarget,
   isTerminal,
   MainToWorker,
   OffloadEvent,
@@ -38,7 +37,7 @@ addEventListener('message', (event: MessageEvent<MainToWorker>) => {
       void handleCacheOp(message.id, (cache) => cache.clear());
       break;
     case 'INVALIDATE':
-      void handleCacheOp(message.id, (cache) => invalidate(cache, message));
+      void handleCacheOp(message.id, (cache) => cache.invalidate(message));
       break;
   }
 });
@@ -61,10 +60,6 @@ function handleRequest(id: number, request: WorkerRequest): void {
   );
   // The request can already be over if it failed before its first await.
   if (!finished) detachers.set(id, detach);
-}
-
-function invalidate(cache: ResponseCache, target: InvalidateTarget): Promise<void> {
-  return 'key' in target ? cache.delete(target.key) : cache.deletePrefix(target.prefix);
 }
 
 async function handleCacheOp(
