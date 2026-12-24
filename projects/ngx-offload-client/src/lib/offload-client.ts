@@ -311,9 +311,16 @@ export class OffloadClient {
    * Pass the same request shape you would pass to `resource()` to drop that one entry, or a
    * `{ prefix }` to drop every GET response cached under a URL — `{ prefix: '/api/users' }`
    * covers `/api/users`, `/api/users/7` and `/api/users?page=2`.
+   *
+   * Resolves once the entries are gone, and rejects if they could not be removed — including
+   * when the client has already been destroyed, for the same reason as `clearCache()`: code that
+   * invalidates after a mutation must not be told stale data is gone while it is still there.
+   *
+   * On the server it resolves immediately: there is no cache there.
    */
   async invalidate(target: OffloadRequest | OffloadUrlPrefix): Promise<void> {
-    if (!this.isBrowser || this.destroyed) return;
+    if (!this.isBrowser) return;
+    if (this.destroyed) throw new Error(DESTROYED_MESSAGE);
     // `async` so that an unresolvable target rejects the promise rather than throwing at the
     // call site, where nobody is expecting it.
     return this.transport.invalidate(this.resolveTarget(target));

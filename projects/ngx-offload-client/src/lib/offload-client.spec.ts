@@ -480,6 +480,13 @@ describe('OffloadClient', () => {
 
       await expect(client.invalidate({ url: '/items' })).resolves.toBeUndefined();
     });
+
+    it('rejects after the injector is destroyed instead of claiming success', async () => {
+      const client = setup();
+      TestBed.resetTestingModule();
+
+      await expect(client.invalidate({ url: '/items' })).rejects.toThrow(/destroyed/);
+    });
   });
 
   describe('prefetch()', () => {
